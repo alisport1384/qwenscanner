@@ -380,3 +380,6 @@ app/src/main/java/ir/aai/hushyar/
 
 ## Checkpoint 2026-12-12
 No server-side files were changed in this checkpoint. Cloudflare token verification returned HTTP 401, so no deploy or Cloudflare mutation was attempted. IronPin has a local-only endpoint validation change; integration behavior and acceptance criteria (valid price/unit, city filtering, mandatory sheet thickness, and preservation of prior valid snapshots on incomplete scans) remain pending explicit tests and CI.
+
+## IronPin integration follow-up (2026-12-12)
+IronPin now consumes the existing `matched_product` field as product-title evidence for site-table parsing, and rejects private/local discovery URLs before handing them to its fetcher. The scanner's `/api/sources` contract already emits this field; no server runtime change or Cloudflare deployment was needed. App-side analysis and targeted eligibility/city/scanner tests passed before push; full GitHub Actions for the new app commit is being checked.
