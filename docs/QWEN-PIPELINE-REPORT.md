@@ -377,3 +377,6 @@ app/src/main/java/ir/aai/hushyar/
 ---
 
 *پایان گزارش — برای پرسش فنی: `docs/V16-IRON.md` خلاصهٔ مدیریتی، `DESIGN-v2.0.md §24` تصمیمات معماری.*
+
+## Checkpoint 2026-12-12
+No server-side files were changed in this checkpoint. Cloudflare token verification returned HTTP 401, so no deploy or Cloudflare mutation was attempted. IronPin has a local-only endpoint validation change; integration behavior and acceptance criteria (valid price/unit, city filtering, mandatory sheet thickness, and preservation of prior valid snapshots on incomplete scans) remain pending explicit tests and CI.
