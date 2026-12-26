@@ -272,3 +272,16 @@ Deploy با توکن Cloudflare در دست نبود، بنابراین سنجش
 | ۸ | آزمون‌ها | ۷/۷ سبز، با دو تست تازه: `force` ردیف تازه‌لمس‌شده را هم می‌شوید، و کلیدهای پاسخ کامل‌اند | سبز |
 | ۹ | استقرار | commit `ab5dd2c` → push `main` → `wrangler deploy` | Version `5b781126-659d-4839-825e-038d3559d0e3` |
 | ۱۰ | تأیید زنده | `force`×۲ → `rechecked 202` هر بار؛ بدون `force` → `0`؛ `/api/status` = ۱۲ موتور؛ `/api/health` = ۲.۱.۱، `fallback 6` | تأیید شد |
+
+## ۱۴. تأیید پوش نهایی — ۲۰۲۶-۱۲-۲۶
+
+| بررسی | نتیجه |
+| --- | --- |
+| `git status --porcelain` (qwenscanner) | خالی — هیچ تغییرِ نَپوش‌شده‌ای نمانده |
+| `git rev-parse HEAD` | `d3ba07f` |
+| `git ls-remote origin main` | `d3ba07f` (یکی است ⇒ پوش واقعاً نشسته) |
+| GitHub API `branches/main` | `d3ba07f` — «docs: the backfill error was the panel, and which engines were dropped» |
+| `npm test` | ۷/۷ سبز |
+| `git status` در IronPin1 | پاک، `acad8b5` |
+| کارگر زنده | `/api/health` = `2.1.1`, `fallback: 6`, `directories: 4`؛ پنل با `loadStatus()` سرو می‌شود |
+| تفاوت نسخهٔ گزارش‌ها | `/home/user/ACTIVITY_CHECKPOINT.fa.md` = `docs/ACTIVITY_CHECKPOINT.fa.md` (بدون تفاوت) |
