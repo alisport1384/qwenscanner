@@ -178,5 +178,79 @@ assert.ok(ladderWins.evidence['مقایسه شواهد شهر'].includes('مشه
 assert.equal(resolvePlaceForSource({ snippet: 'قیمت میلگرد نیشابور امروز' }).city, 'نامشخص');
 // …while a snippet that names the seller's place is used
 assert.equal(resolvePlaceForSource({ snippet: 'آهن فروشی مشهد، تلفن 05137281401' }).city, 'مشهد');
+// -------------------------------------------------------------------- url rung
+// A social channel has no public text, so its Persian/latin handle is sometimes the
+// only thing the seller ever wrote about themselves; a product path names a mill.
+
+const fromHandle = resolvePlaceForSource({
+  key: 'instagram:ahanalat.shiraz',
+  url: 'https://instagram.com/ahanalat.shiraz',
+});
+assert.equal(fromHandle.city, 'شیراز');
+assert.equal(fromHandle.scope, 'iran');
+assert.equal(fromHandle.basis, 'نشانی اینترنتی/شناسه منبع');
+assert.equal(fromHandle.province, 'فارس');
+
+// Persian handle
+assert.equal(resolvePlaceForSource({ key: 'eitaa:tehran_ahan' }).city, 'تهران');
+
+// A product path names a mill, not the seller's office.
+assert.equal(
+  resolvePlaceForSource({
+    url: 'https://assen.ir/factory/قیمت-میلگرد-نیشابور',
+    key: 'site:assen.ir/factory/قیمت-میلگرد-نیشابور',
+  }).city,
+  'نامشخص'
+);
+
+// A latin slug about steel is not a city either.
+assert.equal(
+  resolvePlaceForSource({
+    url: 'https://moshaveranahan.com/steel/sheet/foulad-mobarakeh-sheet',
+    key: 'site:moshaveranahan.com/steel/sheet/foulad-mobarakeh-sheet',
+  }).city,
+  'نامشخص'
+);
+
+// A city name buried inside a domain word is not that city.
+assert.equal(
+  resolvePlaceForSource({ url: 'https://sarina-steel.ir/price', key: 'site:sarina-steel.ir/price' }).city,
+  'نامشخص'
+);
+
+// A landline beats a handle when the row has both.
+const phoneBeatsHandle = resolvePlaceForSource({
+  contact: '051-37281401',
+  url: 'https://instagram.com/ahanalat.shiraz',
+  key: 'instagram:ahanalat.shiraz',
+});
+assert.equal(phoneBeatsHandle.city, 'مشهد');
+assert.equal(phoneBeatsHandle.basis, 'پیش‌شماره و رقم‌های شهرستان تلفن ثابت');
+
+// ------------------------------------------------------- abroad, as evidence
+// A live database of 1011 sources had 17 rows labelled «بیرون از ایران» by a plain
+// mention rule; all 17 were a weekday, an Isfahan district or a history paragraph.
+assert.deepEqual(abroadIn('گزارش دوشنبه ۲ آذر ۱۴۰۵'), { city: '', country: '' });
+assert.deepEqual(abroadIn('انبار اصفهان، سه‌راه خمینی‌شهر به طرف نجف آباد'), { city: '', country: '' });
+assert.equal(
+  resolvePlace('برای انتقال گاز به لامپ‌ها در خیابان‌های لندن اختراع شد').scope,
+  'unknown'
+);
+assert.equal(resolvePlace('هم‌وزن اروپا، ورق سیاه ضخامت ۲').scope, 'unknown');
+
+// A seller signal is what turns a foreign city into the seller's city.
+const erbil = resolvePlace('دفتر ما در اربیل، صادرات میلگرد به عراق');
+assert.equal(erbil.city, 'اربیل');
+assert.equal(erbil.scope, 'abroad');
+
+// A landline of the seller beats a foreign city mentioned in the same page.
+const tehranBeatsDubai = resolvePlace('مشاور املاک دبی، تلفن دفتر تهران 02188451234');
+assert.equal(tehranBeatsDubai.city, 'تهران');
+assert.equal(tehranBeatsDubai.scope, 'iran');
+
+// A country in free text is a market, not an address; the mention is kept as evidence.
+const marketOnly = resolvePlace('تولید ورق و صادرات به بازار اروپا و آمریکا');
+assert.equal(marketOnly.scope, 'unknown');
+assert.ok(marketOnly.evidence['شهر خارجی رد شد'].length > 0);
 
 console.log('place.test.js PASS');

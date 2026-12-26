@@ -105,6 +105,35 @@ npx wrangler d1 execute qwen_scanner --file=./migrations/002_place.sql --remote
 سپس یک بار `POST /api/places/backfill` را بزنید تا شهر ردیف‌های قدیمی از روی
 `contact`/`title`/`site_name`/`serp_text` بازسازی شود.
 
+### اجرای کامل روی runtime واقعی، بدون هیچ حساب Cloudflare
+
+`wrangler dev` همان `workerd` تولید را اجرا می‌کند و D1 را محلی می‌سازد؛ برای سنجش
+«چقدر از شهرها واقعاً پیدا می‌شود» لازم نیست چیزی deploy شود:
+
+```bash
+npx wrangler d1 execute qwen_scanner --local --file=./schema.sql
+# ردیف‌های واقعی: یک دامپ از API زنده را به INSERT تبدیل کنید
+curl -s https://qwen-scanner.qwen-rag.workers.dev/api/sources > /tmp/live.json
+XDG_CONFIG_HOME=/tmp/xdg npx wrangler dev --port 8799 --ip 0.0.0.0 --local
+curl -s -X POST -H 'content-type: application/json' -d '{"limit":400}' \
+  http://127.0.0.1:8799/api/places/backfill
+curl -s http://127.0.0.1:8799/api/places
+```
+
+> اگر `~/.config` یک فایل باشد (نه پوشه)، `XDG_CONFIG_HOME` را به یک مسیر نوشتنی بدهید،
+> وگرنه wrangler با `ENOTDIR` بالا نمی‌آید.
+
+### دو ابزار سنجش
+
+```bash
+node tool/place-bench.mjs /tmp/live.json   # پوشش شهر روی دادهٔ واقعی، در برابر واژگان ۲.۰.۰
+node tool/engine-probe.mjs                 # مقایسهٔ موتورها روی کوئری‌های شهری
+```
+
+`place-bench` اگر موتور مکان از واژگان قدیمی بدتر شود با کد خروج ۱ تمام می‌شود، پس می‌تواند
+به CI هم وصل شود. `engine-probe` همان پارسر خود Worker را به کار می‌برد تا عددها با آنچه
+اسکنر می‌بیند یکی باشد.
+
 ---
 
 ## ۵. تنظیمات پلن رایگان Cloudflare (در `wrangler.toml`)

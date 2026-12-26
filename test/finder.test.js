@@ -375,7 +375,7 @@ function createMockD1() {
               .sort((a, b) => b.c - a.c),
           };
         }
-        if (s.startsWith("SELECT key, name, title, site_name, contact, serp_text")) {
+        if (s.startsWith('SELECT key, url, name, title, site_name, contact, serp_text')) {
           return {
             results: [...tables.sources.values()]
               .filter(
@@ -452,6 +452,9 @@ function createMockD1() {
 
   return {
     prepare: makeStmt,
+    // Test hook: lets a case reach the in-memory rows directly, e.g. to write the
+    // ISO timestamp an older version stored in `verified_at`.
+    __tables: tables,
     async batch(stmts) {
       const out = [];
       for (const st of stmts) out.push(await st.all());
@@ -519,6 +522,17 @@ assert.ok(t1.confirmed >= 1);
 // Second tick picks up the discovered eitaa channel (depth 1) & remaining queries
 const t2 = await runTick(env, { now: 4000, fetchFn: mockFetch });
 assert.ok(t2.searches > 0 || t2.verified > 0);
+
+// A row written by an older version carries `verified_at` as an ISO string; the
+// formatter must not turn that into `NaN` and throw away the whole answer.
+{
+  const first = [...env.DB.__tables.sources.values()][0];
+  if (first) first.verified_at = '2026-12-17T01:10:23.092Z';
+  const res = await handleApi(new Request('https://example.com/api/sources?limit=5'), env);
+  assert.equal(res.status, 200, 'iso verified_at must not break /api/sources');
+  const body = await res.json();
+  assert.equal(body.sources[0].verified_at, '2026-12-17T01:10:23.092Z');
+}
 
 // 3. /api/sources returns clean ironpin-sources-v1 JSON with NO quotes
 const resSources = await handleApi(new Request('https://example.com/api/sources'), env);

@@ -478,6 +478,62 @@ export function citiesInText(text) {
   return out;
 }
 
+/* -------------------------------------------------------------------- url --- */
+
+/** Platform prefixes of a stored source key: the handle after them is what the seller chose. */
+const KEY_PREFIX = /^(?:site|instagram|telegram|t\.me|eitaa|whatsapp|soroush|igap|gap|rubika|bale|aparat|youtube|linkedin|facebook):/i;
+
+/** A slug that is about a mill, a product or a price list, not about the seller's office. */
+const MILL_SLUG = /^(?:foulad|foolad|ahan|steel|rebar|girder|sheet|mill|factory|price|prices|ferro|navdani|nabshi|forosh|shop|product|products)$/i;
+const MILL_WORD_FA = /^(?:کارخانه|کارخانجات|قیمت|قیمتها|میلگرد|تیرآهن|نبشی|ناودانی|ورق|فولاد|محصول|محصولات|فروشگاه|نورد|ذوب)$/;
+
+/**
+ * City named by the address of a source itself — a page path, a domain label or a
+ * social handle («instagram:ahanalat.shiraz», «assen.ir/factory/...-isfahan»).
+ *
+ * This is the weakest rung: the seller types their own handle, so a city in it is a
+ * statement about themselves. A product path is not: «.../factory/قیمت-میلگرد-نیشابور»
+ * names a mill, so a token is skipped when it starts with a product/mill word or when
+ * it follows one («factory», «قیمت»).
+ */
+export function cityInUrl(...parts) {
+  const raw = parts
+    .filter((p) => typeof p === 'string' && p.trim())
+    .join(' ')
+    .replace(/https?:\/\//gi, ' ')
+    .replace(/www\./gi, ' ')
+    .replace(KEY_PREFIX, ' ');
+  if (!raw) return '';
+
+  const tokens = raw.split(/[\s/?#&=,+;:]+/).filter(Boolean);
+  let afterMill = false;
+  for (const token of tokens) {
+    let text = token;
+    try {
+      text = decodeURIComponent(token);
+    } catch {
+      text = token;
+    }
+    const slugs = text.split(/[-_.]+/).filter(Boolean);
+    const firstIsMill = !!slugs.length && (MILL_SLUG.test(slugs[0]) || MILL_WORD_FA.test(slugs[0]));
+    if (afterMill || firstIsMill) {
+      afterMill = true;
+      continue;
+    }
+    afterMill = slugs.some((slug) => MILL_SLUG.test(slug) || MILL_WORD_FA.test(slug));
+
+    const city = cityInText(text);
+    if (!city) continue;
+    // «قیمت-میلگرد-نیشابور»: the mill guard works on the separators too.
+    const spaced = latin(text).replace(/[-_.]+/g, ' ');
+    const m = spaced.match(CITY_PATTERN);
+    const before = m ? spaced.slice(Math.max(0, m.index - 24), m.index) : '';
+    if (before && MILL_CONTEXT.test(before)) continue;
+    return city;
+  }
+  return '';
+}
+
 /**
  * «آدرس/نشانی» introduce an address by themselves; the weaker words only when
  * the seller put a colon after them, so «کارخانه ذوب‌آهن اصفهان» inside a price
@@ -873,6 +929,36 @@ const ABROAD_PATTERN = (() => {
 })();
 
 /**
+ * Names that are also ordinary words. «گزارش دوشنبه» is a weekday and «نجف آباد» is
+ * an Isfahan industrial district, so a bare mention proves nothing.
+ */
+const AMBIGUOUS_ABROAD = new Set(['دوشنبه']);
+const COMPOUND_TAIL = /^[\s\u200c]?(?:آباد|شهر|آور|کهن|محله|ده|علیا|سفلی)/;
+
+/** Words that show the sentence is about the seller, not about the world. */
+/** «هم‌وزن اروپا»، «کیفیت آمریکا»: a standard, never a place of business. */
+const PRODUCT_COMPARE = /(?:هم\s?وزن|هموزن|مشابه|استاندارد|کیفیت|نظیر|رقیب|برند|طرح)\s*$/;
+
+const SELLER_CONTEXT =
+  /(?:تلفن|تماس|واتساپ|واتس\s?اپ|دفتر|انبار|کارخانه|کارگاه|فروشگاه|شرکت|نمایندگی|آدرس|نشانی|واقع|همراه|شماره|ما\s+در|مادر|تولید|صادرات|واردات|فروش|پخش|ارسال|شعبه)/;
+
+/** Every abroad name a text really contains, already stripped of the false friends. */
+function abroadHits(text) {
+  const t = latin(text);
+  const out = [];
+  if (!t) return out;
+  for (const m of t.matchAll(ABROAD_PATTERN)) {
+    const hit = m[0];
+    const after = t.slice(m.index + hit.length, m.index + hit.length + 10);
+    if (COMPOUND_TAIL.test(after)) continue;
+    if (PRODUCT_COMPARE.test(t.slice(Math.max(0, m.index - 30), m.index))) continue;
+    if (AMBIGUOUS_ABROAD.has(hit) && !t.includes('تاجیکستان')) continue;
+    out.push({ hit, index: m.index, country: abroadPlaces[hit] || '' });
+  }
+  return out;
+}
+
+/**
  * First place outside Iran named in a text, or `{city:'',country:''}`.
  *
  * A named city («اربیل») is more specific than a country name («عراق») and wins
@@ -880,24 +966,50 @@ const ABROAD_PATTERN = (() => {
  * scanner must record.
  */
 export function abroadIn(text) {
+  const hits = abroadHits(text);
+  if (!hits.length) return { city: '', country: '' };
+  const city = hits.find((h) => placeKey(h.hit) !== placeKey(h.country));
+  if (city) return { city: city.hit, country: city.country };
+  return { city: '', country: hits[0].country || hits[0].hit };
+}
+
+/**
+ * Abroad *as the seller's own place*, not as a word that happens to appear in the
+ * page. A live database showed why this matters: of 17 sources the plain mention
+ * rule called «بیرون از ایران», every single one was a weekday («دوشنبه»), an
+ * Isfahan district («نجف آباد») or a history paragraph («خیابان‌های لندن») — and 8 of
+ * them overrode a correct Iranian city.
+ *
+ * Accepted: the address line, a maps link (handled before this), or a *city* named in
+ * a sentence that is about the seller (phone, office, warehouse, export…). A bare
+ * country/continent («اروپا»، «آمریکا») in free text is a market, not an address, so
+ * from the page text only cities are taken.
+ */
+export function abroadOfSeller(text, address = '') {
+  if (address) {
+    const fromAddress = abroadIn(address);
+    if (fromAddress.city || fromAddress.country) return fromAddress;
+  }
   const t = latin(text);
   if (!t) return { city: '', country: '' };
-  let cityHit = '';
-  let countryHit = '';
-  for (const m of t.matchAll(ABROAD_PATTERN)) {
-    const hit = m[0];
-    const country = abroadPlaces[hit] || '';
-    const isCountry = placeKey(hit) === placeKey(country);
-    if (isCountry) {
-      if (!countryHit) countryHit = hit;
-    } else if (!cityHit) {
-      cityHit = hit;
-      if (!countryHit) countryHit = country;
-    }
-    if (cityHit) break;
+  for (const hit of abroadHits(t)) {
+    const before = t.slice(Math.max(0, hit.index - 90), hit.index);
+    const after = t.slice(hit.index + hit.hit.length, hit.index + hit.hit.length + 60);
+    if (placeKey(hit.hit) === placeKey(hit.country)) continue; // a country name in free text
+    if (!SELLER_CONTEXT.test(before) && !SELLER_CONTEXT.test(after)) continue;
+    return { city: hit.hit, country: hit.country };
   }
-  if (!cityHit && !countryHit) return { city: '', country: '' };
-  return { city: cityHit, country: cityHit ? abroadPlaces[cityHit] || '' : countryHit };
+  return { city: '', country: '' };
+}
+
+/** The abroad name that a text mentions but that never reached the seller answer. */
+function ignoredAbroad(text, answer) {
+  const hits = abroadHits(text);
+  if (!hits.length) return '';
+  const names = [...new Set(hits.map((h) => h.hit))].filter(
+    (name) => name !== answer.city && name !== answer.country
+  );
+  return names.slice(0, 3).join('، ');
 }
 
 /* --------------------------------------------------------------- resolve --- */
@@ -970,7 +1082,9 @@ export function resolvePlace(...texts) {
     })[0] || null;
   Object.assign(evidence, phoneEvidence(text));
 
-  const abroad = abroadIn(text);
+  // A foreign name only counts as the seller's place; a mention is recorded instead.
+  const abroad = abroadOfSeller(text, address);
+  const ignored = ignoredAbroad(text, abroad);
 
   let city = '';
   let province = '';
@@ -997,12 +1111,6 @@ export function resolvePlace(...texts) {
     basis = maps.cityBasis === 'مختصات' ? 'مختصات لینک نقشه' : 'نام مکان در لینک نقشه';
     province = maps.province || provinceOf(city);
     scope = 'iran';
-  } else if (abroad.city || abroad.country) {
-    city = abroad.city || 'نامشخص';
-    country = abroad.country;
-    basis = abroad.city ? 'نام شهر خارجی در متن' : 'نام کشور خارجی در متن';
-    province = '';
-    scope = 'abroad';
   } else if (phone) {
     city = phone.city;
     basis = phone.countyLevel
@@ -1010,6 +1118,12 @@ export function resolvePlace(...texts) {
       : `پیش‌شماره تلفن ثابت${phone.complete ? '' : ' (ناقص)'}`;
     province = phone.province;
     scope = 'iran';
+  } else if (abroad.city || abroad.country) {
+    city = abroad.city || 'نامشخص';
+    country = abroad.country;
+    basis = abroad.city ? 'نام شهر خارجی در متن' : 'نام کشور خارجی در متن';
+    province = '';
+    scope = 'abroad';
   }
 
   // Every *other* place the text names is recorded as a weighed-but-lost claim.
@@ -1028,6 +1142,7 @@ export function resolvePlace(...texts) {
   if (basis) pushEvidence(evidence, 'مبنای شهر', basis);
   if (country) pushEvidence(evidence, 'کشور', country);
   if (comparison.length) pushEvidence(evidence, 'مقایسه شواهد شهر', comparison.join('، '));
+  if (ignored) pushEvidence(evidence, 'شهر خارجی رد شد', `${ignored} (ذکر در متن، نه نشانی فروشنده)`);
 
   return {
     city: city || 'نامشخص',
@@ -1057,7 +1172,7 @@ export function resolvePlace(...texts) {
  * A name that only carries a mill («میلگرد نیشابور») is already ignored by
  * `citiesInText`'s product/mill context guard.
  */
-export function resolvePlaceForSource({ name = '', contact = '', text = '', snippet = '' } = {}) {
+export function resolvePlaceForSource({ name = '', contact = '', text = '', snippet = '', url = '', key = '' } = {}) {
   const place = resolvePlace(contact, text, snippet);
   if (place.city !== 'نامشخص') {
     if (name) {
@@ -1091,6 +1206,20 @@ export function resolvePlaceForSource({ name = '', contact = '', text = '', snip
     place.basis = abroad.city ? 'نام شهر خارجی در نام منبع' : 'نام کشور خارجی در نام منبع';
     place.evidence['مبنای شهر'] = place.basis;
     if (abroad.country) place.evidence['کشور'] = abroad.country;
+    return place;
+  }
+
+  // Weakest rung: the seller's own address/handle. A social channel usually has no
+  // other text at all («instagram:ahanalat.shiraz» exists, its bio is not public).
+  const fromUrl = cityInUrl(url, key, name || '');
+  if (fromUrl) {
+    place.city = fromUrl;
+    place.province = provinceOf(fromUrl);
+    place.scope = 'iran';
+    place.basis = 'نشانی اینترنتی/شناسه منبع';
+    if (place.province) place.evidence['استان'] = place.province;
+    place.evidence['مبنای شهر'] = place.basis;
+    return place;
   }
   return place;
 }

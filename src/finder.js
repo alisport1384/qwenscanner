@@ -87,7 +87,7 @@ export async function backfillPlaces(env, { now = Date.now(), limit = 400 } = {}
   await ensureSchema(env);
   const rows = (
     await env.DB.prepare(
-      `SELECT key, name, title, site_name, contact, serp_text
+      `SELECT key, url, name, title, site_name, contact, serp_text
        FROM sources
        WHERE city = 'نامشخص' AND (contact != '' OR serp_text != '' OR title != '' OR name != '')
        ORDER BY updated_at DESC
@@ -110,6 +110,8 @@ export async function backfillPlaces(env, { now = Date.now(), limit = 400 } = {}
       name: `${row.site_name} ${row.title} ${row.name}`.trim(),
       contact: row.contact,
       snippet: row.serp_text,
+      url: row.url,
+      key: row.key,
     });
     if (place.city === 'نامشخص' && place.scope !== 'abroad') continue;
     updated++;
@@ -600,7 +602,7 @@ async function persistCandidates(env, candidates) {
       // Every candidate arrives with the snippet that produced it; that text is
       // the only place evidence a channel without a public preview ever has, so
       // its city is resolved now and written on the row immediately.
-      const place = resolvePlaceForSource({ name: c.name, snippet: c.serp_text });
+      const place = resolvePlaceForSource({ name: c.name, snippet: c.serp_text, url: c.url, key: c.key });
       return insertStmt.bind(
         c.key, c.url, c.kind, c.part, c.host, c.handle, c.name,
         readable, c.depth, c.is_inner, c.hinted,
@@ -1022,6 +1024,8 @@ export async function runTick(
       const place = resolvePlaceForSource({
         name: `${entry.name} ${entry.title}`.trim(),
         snippet: entry.serp_text,
+        url: entry.url,
+        key: entry.key,
       });
       await env.DB.prepare(
         `UPDATE sources SET state = 'ok', verified_at = ?2, updated_at = ?2,
@@ -1168,6 +1172,8 @@ export async function runTick(
       const fromSnippet = resolvePlaceForSource({
         name: `${entry.name} ${entry.title}`.trim(),
         snippet: entry.serp_text,
+        url: entry.url,
+        key: entry.key,
       });
       if (fromSnippet.city !== 'نامشخص') place = fromSnippet;
       else if (place) place = { ...place, city: entry.city || 'نامشخص', basis: place.basis };

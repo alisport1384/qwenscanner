@@ -42,6 +42,19 @@ async function readBody(request) {
   }
 }
 
+/**
+ * `verified_at` reaches this function both as the epoch-milliseconds the worker
+ * writes and as the ISO string an older row already holds; a bare `Number()` turns
+ * the second one into NaN and `toISOString()` then throws, which took the whole
+ * `/api/sources` answer down on the first such row.
+ */
+function isoTimestamp(value) {
+  if (!value) return null;
+  const ms = Number(value);
+  const date = Number.isFinite(ms) ? new Date(ms) : new Date(String(value));
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
 function formatSourceRow(r) {
   return {
     key: r.key,
@@ -66,7 +79,7 @@ function formatSourceRow(r) {
     discovered_from: r.discovered_from || '',
     provider: r.provider || '',
     note: r.note || '',
-    verified_at: r.verified_at ? new Date(Number(r.verified_at)).toISOString() : null,
+    verified_at: isoTimestamp(r.verified_at),
   };
 }
 
