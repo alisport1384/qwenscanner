@@ -497,7 +497,12 @@ export function isMillMention(text) {
   const t = latin(text);
   if (!t) return false;
   if (PREPOSITION_BEFORE_CITY.test(t)) return false;
-  const hit = t.match(MILL_CONTEXT_SEARCH);
+  // The *last* product word decides: in «قیمت میلگرد آجدار نیشابور» the first word is
+  // «قیمت» and the one that matters is «میلگرد»; in «نبشی و ناودانی اصفهان» it is
+  // «ناودانی», so the «و» in between must not end the mill reading.
+  const search = new RegExp(MILL_CONTEXT_SEARCH.source, 'gu');
+  let hit = null;
+  for (const m of t.matchAll(search)) hit = m;
   if (!hit) return false;
   // Only size/grade/price words may sit between the product word and the city.
   // Parentheses and dashes are punctuation, not words: «میلگرد آجدار خراسان (نیشابور)».
@@ -521,11 +526,14 @@ const MILL_CONTEXT_SEARCH = new RegExp(
       'پروفیل', 'تسمه', 'کلاف', 'بندیل', 'شمش', 'گندله', 'بریکت', 'آهن\\s*اسفنجی',
       'سپری', 'هاش', 'ماتریس', 'چهارپهلو', 'خرپا',
       'فولاد', 'ذوب\\s*آهن', 'نورد', 'کارخانه', 'کارخانجات', 'مجتمع', 'تولیدی',
-      'برند', 'محصول', 'سایز', 'گرید', 'آج', 'استاندارد', 'تناژ',
+      'برند', 'محصول',
       'قیمت', 'نرخ', 'آنالیز',
+      // Size/grade words («سایز»، «گرید»، «آج»، «استاندارد») are qualifiers, not the
+      // product: they live in MILL_TAIL_OK. Keeping «آج» here also matched inside
+      // «آجدار» and turned a real mill phrase into a city.
     ].join('|') +
   ')',
-  'u'
+  'gu'
 );
 
 const MILL_BRAND_PATTERN = new RegExp(
