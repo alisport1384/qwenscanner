@@ -266,7 +266,7 @@
           <span class="badge b-teal" id="modeBadge">کشف منابع (بدون استخراج قیمت)</span>
         </h1>
         <div class="sub">
-          کشف خودکار وب‌سایت‌ها، شبکه‌های اجتماعی و شبکه‌های داخلی فروش مقاطع فولادی برای تغذیه جستجوگر ۱ و OCR در برنامه IronPin
+          کشف خودکار وب‌سایت‌ها و پیام‌رسان‌های ایرانی و خارجیِ فروش مقاطع فولادی برای تغذیه جستجوگر ۱ و OCR در برنامه IronPin
         </div>
       </div>
       <div class="actions">
@@ -290,15 +290,15 @@
         <div class="kpi-val" id="kSites">۰</div>
         <div class="kpi-sub">لیست ۱ • مشاهده جداول و صفحات قیمت ↗</div>
       </a>
-      <a class="card kpi-card" href="/sources?part=1">
-        <div class="kpi-label">شبکه‌های اجتماعی</div>
+      <a class="card kpi-card" href="/sources?platform=foreign">
+        <div class="kpi-label">پیام‌رسان‌های خارجی</div>
         <div class="kpi-val" id="kSocial">۰</div>
-        <div class="kpi-sub">لیست ۲ • تلگرام، اینستاگرام، واتساپ ↗</div>
+        <div class="kpi-sub">تلگرام، واتساپ، اینستاگرام ↗</div>
       </a>
-      <a class="card kpi-card" href="/sources?part=2">
-        <div class="kpi-label">شبکه‌های داخلی ایران</div>
+      <a class="card kpi-card" href="/sources?platform=iran">
+        <div class="kpi-label">پیام‌رسان‌های ایرانی</div>
         <div class="kpi-val" id="kDomestic">۰</div>
-        <div class="kpi-sub">لیست ۳ • ایتا، بله، روبیکا، سروش، آی‌گپ ↗</div>
+        <div class="kpi-sub">بله، روبیکا، ایتا، سروش، آی‌گپ، گپ، ویراستی ↗</div>
       </a>
     </div>
 
@@ -315,8 +315,8 @@
       <div class="actions">
         <a class="btn primary" href="/sources">باز کردن صفحه منابع (<span id="linkTotal">۰</span>)</a>
         <a class="btn" href="/sources?part=0">وب‌سایت‌ها (<span id="linkSites">۰</span>)</a>
-        <a class="btn" href="/sources?part=1">اجتماعی (<span id="linkSocial">۰</span>)</a>
-        <a class="btn" href="/sources?part=2">داخلی (<span id="linkDomestic">۰</span>)</a>
+        <a class="btn" href="/sources?platform=foreign">پیام‌رسان خارجی (<span id="linkSocial">۰</span>)</a>
+        <a class="btn" href="/sources?platform=iran">پیام‌رسان ایرانی (<span id="linkDomestic">۰</span>)</a>
         <a class="btn" href="/sources?tab=custom">محصولات سفارشی (<span id="linkCustom">۰</span>)</a>
       </div>
     </div>
@@ -411,7 +411,8 @@
       </div>
       <div class="sub" style="margin-bottom:8px;">
         زنجیرهٔ شواهد (همان منطق IronPin): آدرس نوشته‌شده ← لینک نقشه ← پیش‌شمارهٔ تلفن ثابت ← نام سایت/کانال.
-        شهر بیرون از ایران با «خارج از ایران» و کشور ثبت می‌شود؛ شمارهٔ همراه به‌تنهایی هیچ شهری را تعیین نمی‌کند.
+        شهر همان‌جایی است که فروشنده حضور دارد (دفتر، انبار، شمارهٔ ثابت)؛ نام کارخانه یا برند — مثل «میلگرد نیشابور» — محل فعالیت فروشنده نیست.
+        تفکیک «ایرانی/خارجی» در این پنل دربارهٔ <b>پلتفرم</b> است، نه کشور فروشنده؛ فروشنده‌های هر دو گروه داخل ایران‌اند.
       </div>
       <div class="sub" id="placeStats" style="margin-bottom:10px;">
         شهر مشخص: ۰ • نامشخص: ۰ • خارج از ایران: ۰

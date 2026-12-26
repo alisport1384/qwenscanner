@@ -175,8 +175,8 @@
       <div class="tabs">
         <button class="tab-btn active" data-tab="all" onclick="setTab('all')">همه (<span id="tAll">۰</span>)</button>
         <button class="tab-btn" data-tab="0" onclick="setTab('0')">وب‌سایت‌ها (<span id="t0">۰</span>)</button>
-        <button class="tab-btn" data-tab="1" onclick="setTab('1')">شبکه‌های اجتماعی (<span id="t1">۰</span>)</button>
-        <button class="tab-btn" data-tab="2" onclick="setTab('2')">شبکه‌های داخلی (<span id="t2">۰</span>)</button>
+        <button class="tab-btn" data-tab="1" onclick="setTab('1')">پیام‌رسان‌های خارجی (<span id="t1">۰</span>)</button>
+        <button class="tab-btn" data-tab="2" onclick="setTab('2')">پیام‌رسان‌های ایرانی (<span id="t2">۰</span>)</button>
         <button class="tab-btn" data-tab="custom" onclick="setTab('custom')">یافته‌های محصولات سفارشی (<span id="tC">۰</span>)</button>
       </div>
 
@@ -336,7 +336,7 @@
             <td><a class="src-link" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url)}</a></td>
             <td><span class="badge b-muted">${esc(kindName)}</span> ${readBadge}${tableBadge}</td>
             <td>
-              ${esc(s.city || 'نامشخص')}${s.place_scope === 'abroad' ? ' <span class="badge b-amber">خارج از ایران</span>' : ''}
+              ${esc(s.city || 'نامشخص')}${s.place_scope === 'abroad' ? ' <span class="badge b-amber" title="کشور فروشنده بیرون از ایران است؛ این با تفکیک پیام‌رسان ایرانی/خارجی یکی نیست">فروشنده بیرون ایران</span>' : ''}
               ${s.province ? `<div class="sub">استان ${esc(s.province)}</div>` : ''}
               ${s.city_basis ? `<div class="sub">${esc(s.city_basis)}</div>` : ''}
             </td>

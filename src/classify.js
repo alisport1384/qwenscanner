@@ -34,13 +34,22 @@ const MESSENGERS = {
   'telegram.me': ['telegram', FinderPart.social, true],
   'instagram.com': ['instagram', FinderPart.social, false],
   'whatsapp.com': ['whatsapp', FinderPart.social, false],
+  // Iranian platforms: the «داخلی» side of the scanner's platform axis.
   'eitaa.com': ['eitaa', FinderPart.domestic, true],
+  'eitaa.ir': ['eitaa', FinderPart.domestic, true],
   'ble.ir': ['bale', FinderPart.domestic, true],
+  'bale.ai': ['bale', FinderPart.domestic, true],
   'rubika.ir': ['rubika', FinderPart.domestic, true],
+  'rubika.app': ['rubika', FinderPart.domestic, true],
   'splus.ir': ['soroush', FinderPart.domestic, false],
+  'sapp.ir': ['soroush', FinderPart.domestic, false],
   'igap.net': ['igap', FinderPart.domestic, false],
   'gap.im': ['gap', FinderPart.domestic, false],
+  'virasty.com': ['virasty', FinderPart.domestic, false],
 };
+
+/** Every `kind` the classifier can emit; the platform axis must cover all of them. */
+export const MESSENGERS_KINDS = [...new Set(Object.values(MESSENGERS).map((m) => m[0]))];
 
 const CANONICAL_HOST = {
   telegram: 't.me',
@@ -51,6 +60,7 @@ const CANONICAL_HOST = {
   soroush: 'splus.ir',
   igap: 'igap.net',
   gap: 'gap.im',
+  virasty: 'virasty.com',
 };
 
 const RESERVED = new Set([

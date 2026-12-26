@@ -16,6 +16,7 @@ import {
   setConfig,
 } from './finder.js';
 import { evaluateGuards, getUsage, refreshUsage } from './usage.js';
+import { platformGroups, platformOf, platformScopeOf } from './platforms.js';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -67,6 +68,8 @@ function formatSourceRow(r) {
     name: r.name || r.site_name || r.title || r.host || r.handle || '',
     title: r.title || '',
     site_name: r.site_name || '',
+    platform: platformOf(r.kind),
+    platform_scope: platformScopeOf(r.kind),
     city: r.city || 'نامشخص',
     province: r.province || '',
     country: r.country || '',
@@ -98,6 +101,8 @@ export async function handleApi(request, env, ctx) {
       version: '2.1.0',
       engines: { first: 'ihack', second: 'edgesearch', fallback: 9 },
       place: { engine: 'ironpin-port', scope: ['iran', 'abroad', 'unknown'] },
+      // داخلی/خارجی = the platform family, not the seller's country.
+      platforms: platformGroups(),
     });
   }
 
@@ -111,6 +116,8 @@ export async function handleApi(request, env, ctx) {
     const cityParam = (url.searchParams.get('city') || '').trim();
     const provinceParam = (url.searchParams.get('province') || '').trim();
     const scopeParam = (url.searchParams.get('scope') || '').trim();
+    // «داخلی/خارجی» is about the platform, never about the seller's country.
+    const platformParam = (url.searchParams.get('platform') || '').trim();
     const state = await getState(env);
 
     const where = ["state = 'ok'"];
@@ -126,6 +133,13 @@ export async function handleApi(request, env, ctx) {
     if (scopeParam === 'iran' || scopeParam === 'abroad' || scopeParam === 'unknown') {
       binds.push(scopeParam);
       where.push(`place_scope = ?${binds.length}`);
+    }
+    if (platformParam === 'iran') {
+      where.push("kind IN ('eitaa','bale','rubika','soroush','igap','gap','virasty')");
+    } else if (platformParam === 'foreign') {
+      where.push("kind IN ('telegram','instagram','whatsapp')");
+    } else if (platformParam === 'web') {
+      where.push("kind = 'site'");
     }
     if (onlyReadable) where.push('readable = 1');
     if (partParam !== null && ['0', '1', '2'].includes(partParam)) {
@@ -156,6 +170,12 @@ export async function handleApi(request, env, ctx) {
       sites: sources.filter((s) => s.part === 0).length,
       social: sources.filter((s) => s.part === 1).length,
       domestic: sources.filter((s) => s.part === 2).length,
+      // The platform axis, named explicitly so it cannot be read as geography.
+      platform: {
+        iran: sources.filter((s) => s.platform_scope === 'iran').length,
+        foreign: sources.filter((s) => s.platform_scope === 'foreign').length,
+        web: sources.filter((s) => s.platform_scope === 'web').length,
+      },
       custom: sources.filter((s) => Boolean(s.matched_product)).length,
       city_known: sources.filter((s) => s.city && s.city !== 'نامشخص').length,
       city_unknown: sources.filter((s) => !s.city || s.city === 'نامشخص').length,

@@ -425,6 +425,14 @@ function createMockD1() {
           }
           const provinceEq = bindFor(/province = \?(\d+)/);
           if (provinceEq !== undefined) rows = rows.filter((r) => r.province === provinceEq);
+          // `?platform=iran|foreign|web` becomes a literal kind list in the SQL.
+          const kindList = s.match(/kind IN \(([^)]*)\)/);
+          if (kindList) {
+            const allowed = kindList[1].split(',').map((x) => x.trim().replace(/'/g, ''));
+            rows = rows.filter((r) => allowed.includes(r.kind));
+          }
+          const kindEq = s.match(/kind = '([a-z]+)'/);
+          if (kindEq) rows = rows.filter((r) => r.kind === kindEq[1]);
           const scopeEq = bindFor(/place_scope = \?(\d+)/);
           if (scopeEq !== undefined) rows = rows.filter((r) => r.place_scope === scopeEq);
           const partEq = bindFor(/part = \?(\d+)/);
@@ -543,6 +551,26 @@ assert.equal(payload.quotes, undefined);
 assert.ok(payload.sources.some((s) => s.url === 'https://steel-zagros.ir/prices' && s.has_table));
 assert.ok(payload.sources.some((s) => s.url === 'https://t.me/zagros_iron' && s.kind === 'telegram'));
 assert.ok(payload.sources.some((s) => s.url === 'https://eitaa.com/zagros_eitaa' && s.kind === 'eitaa'));
+
+// 3a2. The platform axis is reported next to each source and can filter the list
+{
+  const tgRow = payload.sources.find((x) => x.kind === 'telegram');
+  assert.ok(tgRow, 'a telegram row must be listed');
+  assert.equal(tgRow.platform, 'تلگرام');
+  assert.equal(tgRow.platform_scope, 'foreign');
+  const siteRow = payload.sources.find((x) => x.kind === 'site');
+  assert.equal(siteRow.platform_scope, 'web');
+  assert.ok(payload.counts.platform, 'counts.platform must exist');
+  assert.equal(
+    payload.counts.platform.foreign + payload.counts.platform.iran + payload.counts.platform.web,
+    payload.counts.total,
+    'the platform groups must add up to the listed sources'
+  );
+  const onlyForeign = await handleApi(new Request('https://example.com/api/sources?platform=foreign'), env);
+  const foreignBody = await onlyForeign.json();
+  assert.ok(foreignBody.sources.length >= 1);
+  assert.ok(foreignBody.sources.every((x) => x.platform_scope === 'foreign'));
+}
 
 // 3b. Place intelligence: every discovered source records a city + the evidence
 const zagros = payload.sources.find((x) => x.url === 'https://steel-zagros.ir/prices');

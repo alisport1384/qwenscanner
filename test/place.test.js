@@ -253,4 +253,29 @@ const marketOnly = resolvePlace('تولید ورق و صادرات به بازا
 assert.equal(marketOnly.scope, 'unknown');
 assert.ok(marketOnly.evidence['شهر خارجی رد شد'].length > 0);
 
+// ------------------------------------------------ the mill is not the seller
+// «میلگرد نیشابور» is a product of فولاد خراسان, not a seller in Nishapur; what
+// matters is where the seller is present.
+const millNames = [
+  'قیمت امروز میلگرد نیشابور ۱۶ هزار تومان',
+  'میلگرد آجدار فولاد خراسان نیشابور، آج ۴۰۰',
+  'قیمت تیرآهن ذوب آهن اصفهان و ورق فولاد مبارکه',
+  'نبشی و ناودانی سرمد ابرکوه موجود',
+  'قیمت میلگرد میانه و فولاد بناب',
+  'آنالیز شمش فولاد خوزستان',
+];
+for (const text of millNames) {
+  assert.equal(resolvePlace(text).city, 'نامشخص', `factory name is not a seller city: ${text}`);
+}
+// …and the same holds for a channel whose whole name is a product of a mill
+assert.equal(resolvePlaceForSource({ name: 'میلگرد نیشابور | قیمت روز' }).city, 'نامشخص');
+
+// Presence of the seller is what counts: office, warehouse, stock, branch.
+assert.equal(resolvePlace('فروشنده میلگرد در مشهد موجود است').city, 'مشهد');
+assert.equal(resolvePlace('فروشنده میلگرد در مشهد موجود است').basis, 'نشانهٔ حضور فروشنده در متن');
+assert.equal(resolvePlace('انبار ما در بناب').city, 'بناب');
+assert.equal(resolvePlace('دفتر فروش در تبریز و شعبه در ارومیه').city, 'تبریز');
+// A destination list is not a presence list.
+assert.equal(resolvePlace('ارسال به مشهد و تبریز و شیراز').city, 'نامشخص');
+
 console.log('place.test.js PASS');

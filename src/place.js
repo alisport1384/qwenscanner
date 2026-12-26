@@ -441,11 +441,51 @@ const LATIN_CITY_PATTERN = (() => {
  * Words that look like a city but are a product, a brand or a mill in a steel
  * price list («میلگرد نیشابور» is a mill, not the seller's office).
  */
-const MILL_CONTEXT = /(?:میلگرد|تیرآهن|نبشی|ناودانی|ورق|فولاد|ذوب\s*آهن|نورد|کارخانه|برند|تولیدی|محصول)\s*$/;
+const MILL_CONTEXT = new RegExp(
+  '(?:' +
+    [
+      // the goods
+      'میلگرد', 'تیرآهن', 'تیر\s*آهن', 'نبشی', 'ناودانی', 'ورق', 'لوله', 'قوطی',
+      'پروفیل', 'تسمه', 'کلاف', 'بندیل', 'شمش', 'گندله', 'بریکت', 'آهن\s*اسفنجی',
+      'سپری', 'هاش', 'ماتریس', 'چهارپهلو', 'ستون', 'خرپا',
+      // the producer
+      'فولاد', 'ذوب\s*آهن', 'نورد', 'کارخانه', 'کارخانجات', 'مجتمع', 'شرکت\s+تولیدی',
+      'تولیدی', 'برند', 'محصول', 'سایز', 'گرید', 'آج', 'استاندارد', 'تناژ',
+      // the commercial frame of a price list
+      'قیمت', 'قیمت\s*روز', 'نرخ', 'آنالیز',
+    ].join('|') +
+  ')\\s*$',
+  'u'
+);
+
+/**
+ * Known producers written as «<product> <city>». The city inside them is the place of
+ * manufacture — «میلگرد نیشابور» is a brand of فولاد خراسان, nothing to do with where
+ * the seller sits — so these are removed from a text before any city is read from it.
+ */
+const MILL_BRANDS = [
+  'میلگرد نیشابور', 'فولاد نیشابور', 'فولاد خراسان', 'نورد فولاد خراسان',
+  'ذوب آهن اصفهان', 'فولاد مبارکه', 'فولاد خوزستان', 'فولاد آلیاژی یزد',
+  'فولاد آلیاژی ایران', 'سرمد ابرکوه', 'میلگرد ابرکوه', 'صبا فولاد خوزستان',
+  'فولاد کاوه', 'فولاد بناب', 'میلگرد بناب', 'فولاد یزد', 'میلگرد میانه',
+  'ذوب آهن اردکان', 'فولاد البرز', 'فولاد آذربایجان', 'فولاد اکسین خوزستان',
+];
+
+const MILL_BRAND_PATTERN = new RegExp(
+  MILL_BRANDS.map((n) => cityNamePattern(n)).join('|'),
+  'gu'
+);
+
+/** A text with the producer designations taken out, so their city is never read. */
+export function withoutMillNames(text) {
+  const t = latin(text);
+  if (!t) return '';
+  return t.replace(MILL_BRAND_PATTERN, ' ');
+}
 
 /** First known city named in a text, or ''. */
 export function cityInText(text) {
-  const t = latin(text);
+  const t = withoutMillNames(text);
   if (!t) return '';
   let best = '';
   for (const m of t.matchAll(CITY_PATTERN)) {
@@ -460,7 +500,7 @@ export function cityInText(text) {
 
 /** Every known city named in a text, in order, minus product/mill contexts. */
 export function citiesInText(text) {
-  const t = latin(text);
+  const t = withoutMillNames(text);
   const out = [];
   if (!t) return out;
   for (const m of t.matchAll(CITY_PATTERN)) {
@@ -870,6 +910,41 @@ export function mapsEvidenceLine(info) {
   return parts.join(' • ');
 }
 
+/* -------------------------------------------------------------- presence --- */
+
+/**
+ * Words that say the seller *is here*: an office, a warehouse, a shop, a branch, a
+ * loading place. «ارسال به تهران» is a destination, «دفتر در تهران» is presence, so
+ * the destination words are deliberately not in this list.
+ */
+const PRESENCE_WORDS =
+  /(?:دفتر|انبار|فروشگاه|نمایندگی|شعبه|کارگاه|محل\s*بارگیری|مستقر|حضور|در\s+خدمت|ما\s+در|موجود|موجودی|انبارمان|دفترمان)/;
+
+/** «ارسال به مشهد» / «تحویل در تبریز»: a destination, never the seller's place. */
+const DESTINATION_BEFORE = /(?:ارسال|تحویل|حمل|صادرات|فرستادن|پست)\s+(?:به|در|تا)\s*$/;
+
+/**
+ * City named by a sentence about the seller's own presence, without a written address
+ * label («فروشنده میلگرد در مشهد موجود است»، «انبار ما در بناب»).
+ *
+ * Returns the whole place object of the winning mention or null.
+ */
+export function presencePlace(text) {
+  const t = withoutMillNames(text);
+  if (!t) return null;
+  for (const m of t.matchAll(CITY_PATTERN)) {
+    const before = t.slice(Math.max(0, m.index - 60), m.index);
+    const after = t.slice(m.index + m[0].length, m.index + m[0].length + 40);
+    if (MILL_CONTEXT.test(before)) continue;
+    if (DESTINATION_BEFORE.test(before)) continue;
+    if (!PRESENCE_WORDS.test(before) && !PRESENCE_WORDS.test(after)) continue;
+    const city = CITY_BY_KEY.get(placeKey(m[0]));
+    if (!city) continue;
+    return { city, province: provinceOf(city), mention: m[0].trim() };
+  }
+  return null;
+}
+
 /* ---------------------------------------------------------------- abroad --- */
 
 /**
@@ -1118,6 +1193,13 @@ export function resolvePlace(...texts) {
       : `پیش‌شماره تلفن ثابت${phone.complete ? '' : ' (ناقص)'}`;
     province = phone.province;
     scope = 'iran';
+  } else if (presencePlace(text)) {
+    const hit = presencePlace(text);
+    city = hit.city;
+    basis = 'نشانهٔ حضور فروشنده در متن';
+    province = hit.province || provinceOf(city);
+    scope = 'iran';
+    pushEvidence(evidence, 'نشانهٔ حضور', `«${hit.mention}» در جمله‌ای دربارهٔ دفتر/انبار/فروش`);
   } else if (abroad.city || abroad.country) {
     city = abroad.city || 'نامشخص';
     country = abroad.country;
