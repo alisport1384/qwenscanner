@@ -507,14 +507,24 @@ export function isMillMention(text) {
   // Only size/grade/price words may sit between the product word and the city.
   // Parentheses and dashes are punctuation, not words: «میلگرد آجدار خراسان (نیشابور)».
   const tail = t.slice(hit.index + hit[0].length).replace(/[()[\]{}«»"'|/–—\-]+/g, ' ');
+  let prevNumber = false;
   for (const token of tail.split(/[\s\u200c]+/).filter(Boolean)) {
-    if (/^[0-9۰-۹.,]+$/.test(token)) continue;
+    if (/^[0-9۰-۹.,]+$/.test(token)) {
+      prevNumber = true;
+      continue;
+    }
+    // A range connector between two sizes keeps the mill reading: «میلگرد ۱۴ تا ۲۸».
+    if (prevNumber && MILL_TAIL_CONNECTOR.has(token)) continue;
+    prevNumber = false;
     if (MILL_TAIL_OK.has(token)) continue;
     if (PROVINCE_WORDS.has(token)) continue;
     return false;
   }
   return true;
 }
+
+/** «۱۴ تا ۲۸»، «۱۰ الی ۳۲»: a size range, still the same product. */
+const MILL_TAIL_CONNECTOR = new Set(['تا', 'الی', 'و', 'یا']);
 
 /** Province names count as a qualifier inside a product phrase («میلگرد خراسان رضوی»). */
 const PROVINCE_WORDS = new Set(geoProvinces.flatMap((p) => latin(p).split(/[\s\u200c]+/)));

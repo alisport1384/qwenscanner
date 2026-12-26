@@ -285,4 +285,11 @@ assert.equal(resolvePlace('قیمت میلگرد خراسان رضوی نیشا�
 assert.equal(resolvePlace('فروشنده میلگرد در مشهد موجود است').city, 'مشهد');
 assert.equal(resolvePlace('توزیع ورق در تبریز').city, 'تبریز');
 
+// A size range keeps the mill reading, so the city after it is still a mill town.
+assert.equal(
+  resolvePlace('قیمت میلگرد ۱۴ تا ۲۸ نیشابور\nقیمت میلگرد ساده در انبار مشهد').city,
+  'مشهد'
+);
+assert.equal(resolvePlace('میلگرد ۱۰ الی ۳۲ اصفهان').city, 'نامشخص');
+
 console.log('place.test.js PASS');
