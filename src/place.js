@@ -500,7 +500,8 @@ export function isMillMention(text) {
   const hit = t.match(MILL_CONTEXT_SEARCH);
   if (!hit) return false;
   // Only size/grade/price words may sit between the product word and the city.
-  const tail = t.slice(hit.index + hit[0].length);
+  // Parentheses and dashes are punctuation, not words: «میلگرد آجدار خراسان (نیشابور)».
+  const tail = t.slice(hit.index + hit[0].length).replace(/[()[\]{}«»"'|/–—\-]+/g, ' ');
   for (const token of tail.split(/[\s\u200c]+/).filter(Boolean)) {
     if (/^[0-9۰-۹.,]+$/.test(token)) continue;
     if (MILL_TAIL_OK.has(token)) continue;

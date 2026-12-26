@@ -34,6 +34,7 @@ import { checkFreeTierGuards, refreshUsage } from './usage.js';
 import {
   evidenceLine,
   latin,
+  placeKey,
   provinceOf,
   resolvePlace,
   resolvePlaceForSource,
@@ -201,6 +202,14 @@ async function recheckLegacyPlaces(env, { now = Date.now(), limit = 400 } = {}) 
       key: row.key,
     });
     if (place.city !== 'نامشخص') {
+      // Already recorded exactly like this: no write, no churn on repeated calls.
+      if (
+        placeKey(place.city) === placeKey(row.city) &&
+        (row.city_basis || '') === place.basis &&
+        (row.province || '') === (place.province || '')
+      ) {
+        continue;
+      }
       rewritten++;
       stmts.push(
         setAll.bind(
