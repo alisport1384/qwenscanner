@@ -471,6 +471,62 @@ const MILL_BRANDS = [
   'ذوب آهن اردکان', 'فولاد البرز', 'فولاد آذربایجان', 'فولاد اکسین خوزستان',
 ];
 
+/**
+ * «قیمت روز میلگرد آجدار سایز ۱۶ نیشابور» is still a mill: the product word does not
+ * have to sit immediately before the city, but a preposition does end the mill reading
+ * — «فروشنده میلگرد در مشهد» says where the seller is, «میلگرد نیشابور» says what it
+ * is. Without this, price pages that list a mill's sizes put the seller in the mill's
+ * town.
+ */
+const PREPOSITION_BEFORE_CITY = /(?:در|از|به|با|برای|و|تا|نزدیک|حوالی|شعبهٔ|دفتر)\s*$/;
+
+/**
+ * Words that may stand between a product word and a city and still leave the phrase a
+ * mill designation («میلگرد آجدار سایز ۱۶ نیشابور»). A company word does the opposite:
+ * «فولاد گستر مشهد» is a seller in Mashhad, so «گستر» is deliberately absent.
+ */
+const MILL_TAIL_OK = new Set([
+  'سایز', 'سایزهای', 'آج', 'آجدار', 'ساده', 'جناغی', 'مارپیچ', 'مرکب', 'رده', 'گرید',
+  'استاندارد', 'میلیمتر', 'میل', 'متر', 'کیلو', 'کیلوگرم', 'تن', 'شاخه', 'بندیل',
+  'بسته', 'ضخامت', 'قطر', 'نوع', 'مدل', 'سری', 'رنگ', 'روز', 'امروز', 'جدول',
+  'لحظه', 'لحظه‌ای', 'آخرین', 'جدید', 'خرید', 'فروش', 'لیست', 'انواع', 'تمام',
+  'قیمت', 'نرخ', 'تومان', 'ریال', 'کیلویی', 'شاخه‌ای',
+]);
+
+export function isMillMention(text) {
+  const t = latin(text);
+  if (!t) return false;
+  if (PREPOSITION_BEFORE_CITY.test(t)) return false;
+  const hit = t.match(MILL_CONTEXT_SEARCH);
+  if (!hit) return false;
+  // Only size/grade/price words may sit between the product word and the city.
+  const tail = t.slice(hit.index + hit[0].length);
+  for (const token of tail.split(/[\s\u200c]+/).filter(Boolean)) {
+    if (/^[0-9۰-۹.,]+$/.test(token)) continue;
+    if (MILL_TAIL_OK.has(token)) continue;
+    if (PROVINCE_WORDS.has(token)) continue;
+    return false;
+  }
+  return true;
+}
+
+/** Province names count as a qualifier inside a product phrase («میلگرد خراسان رضوی»). */
+const PROVINCE_WORDS = new Set(geoProvinces.flatMap((p) => latin(p).split(/[\s\u200c]+/)));
+
+const MILL_CONTEXT_SEARCH = new RegExp(
+  '(?:' +
+    [
+      'میلگرد', 'تیرآهن', 'تیر\\s*آهن', 'نبشی', 'ناودانی', 'ورق', 'لوله', 'قوطی',
+      'پروفیل', 'تسمه', 'کلاف', 'بندیل', 'شمش', 'گندله', 'بریکت', 'آهن\\s*اسفنجی',
+      'سپری', 'هاش', 'ماتریس', 'چهارپهلو', 'خرپا',
+      'فولاد', 'ذوب\\s*آهن', 'نورد', 'کارخانه', 'کارخانجات', 'مجتمع', 'تولیدی',
+      'برند', 'محصول', 'سایز', 'گرید', 'آج', 'استاندارد', 'تناژ',
+      'قیمت', 'نرخ', 'آنالیز',
+    ].join('|') +
+  ')',
+  'u'
+);
+
 const MILL_BRAND_PATTERN = new RegExp(
   MILL_BRANDS.map((n) => cityNamePattern(n)).join('|'),
   'gu'
@@ -504,8 +560,8 @@ export function citiesInText(text) {
   const out = [];
   if (!t) return out;
   for (const m of t.matchAll(CITY_PATTERN)) {
-    const before = t.slice(Math.max(0, m.index - 24), m.index);
-    if (MILL_CONTEXT.test(before)) continue;
+    const before = t.slice(Math.max(0, m.index - 40), m.index);
+    if (isMillMention(before)) continue;
     const city = CITY_BY_KEY.get(placeKey(m[0]));
     if (city && !out.includes(city)) out.push(city);
   }
@@ -918,7 +974,7 @@ export function mapsEvidenceLine(info) {
  * the destination words are deliberately not in this list.
  */
 const PRESENCE_WORDS =
-  /(?:دفتر|انبار|فروشگاه|نمایندگی|شعبه|کارگاه|محل\s*بارگیری|مستقر|حضور|در\s+خدمت|ما\s+در|موجود|موجودی|انبارمان|دفترمان)/;
+  /(?:دفتر|انبار|فروشگاه|نمایندگی|شعبه|کارگاه|محل\s*بارگیری|مستقر|حضور|در\s+خدمت|ما\s+در|فروشنده|توزیع|پخش|انبارمان|دفترمان)/;
 
 /** «ارسال به مشهد» / «تحویل در تبریز»: a destination, never the seller's place. */
 const DESTINATION_BEFORE = /(?:ارسال|تحویل|حمل|صادرات|فرستادن|پست)\s+(?:به|در|تا)\s*$/;
@@ -935,7 +991,7 @@ export function presencePlace(text) {
   for (const m of t.matchAll(CITY_PATTERN)) {
     const before = t.slice(Math.max(0, m.index - 60), m.index);
     const after = t.slice(m.index + m[0].length, m.index + m[0].length + 40);
-    if (MILL_CONTEXT.test(before)) continue;
+    if (isMillMention(before)) continue;
     if (DESTINATION_BEFORE.test(before)) continue;
     if (!PRESENCE_WORDS.test(before) && !PRESENCE_WORDS.test(after)) continue;
     const city = CITY_BY_KEY.get(placeKey(m[0]));

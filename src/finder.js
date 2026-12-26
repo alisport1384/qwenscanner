@@ -167,7 +167,9 @@ async function recheckLegacyPlaces(env, { now = Date.now(), limit = 400 } = {}) 
         `SELECT key, url, kind, name, title, site_name, contact, serp_text,
                 city, province, place_scope, city_basis
          FROM sources
-         WHERE city_basis = '' AND city != 'نامشخص'
+         WHERE city != 'نامشخص'
+           AND (city_basis = ''
+                OR city_basis IN ('نام سایت/کانال', 'نشانهٔ حضور فروشنده در متن'))
          ORDER BY updated_at DESC
          LIMIT ?1`
       )
@@ -205,6 +207,16 @@ async function recheckLegacyPlaces(env, { now = Date.now(), limit = 400 } = {}) 
           row.key, place.city, place.province, place.country, place.scope,
           place.basis, evidenceLine(place), now
         )
+      );
+      continue;
+    }
+
+    // A weak answer of our own (a name or a presence phrase) that the tightened guard
+    // no longer supports was a mill or a price table: drop it rather than keep it.
+    if (row.city_basis) {
+      cleared++;
+      stmts.push(
+        setAll.bind(row.key, 'نامشخص', '', '', 'unknown', MILL_CLEARED_BASIS, 'شاهد پیشین با محافظ کارخانه رد شد', now)
       );
       continue;
     }

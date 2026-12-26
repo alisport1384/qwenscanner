@@ -278,4 +278,11 @@ assert.equal(resolvePlace('دفتر فروش در تبریز و شعبه در ا
 // A destination list is not a presence list.
 assert.equal(resolvePlace('ارسال به مشهد و تبریز و شیراز').city, 'نامشخص');
 
+// The product word does not have to touch the city: size and grade words in between
+// still make it a mill. A preposition before the city means the opposite.
+assert.equal(resolvePlace('قیمت روز میلگرد آجدار سایز ۱۶ نیشابور').city, 'نامشخص');
+assert.equal(resolvePlace('قیمت میلگرد خراسان رضوی نیشابور').city, 'نامشخص');
+assert.equal(resolvePlace('فروشنده میلگرد در مشهد موجود است').city, 'مشهد');
+assert.equal(resolvePlace('توزیع ورق در تبریز').city, 'تبریز');
+
 console.log('place.test.js PASS');
