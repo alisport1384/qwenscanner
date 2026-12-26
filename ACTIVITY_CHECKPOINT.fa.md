@@ -183,3 +183,16 @@ Deploy با توکن Cloudflare در دست نبود، بنابراین سنجش
 `npx wrangler deploy` (وقتی توکن Cloudflare در دسترس باشد) → `POST /api/places/backfill` با
 `limit=2000` → مقایسهٔ `/api/places` پیش و پس، و بعد یک چرخهٔ کامل اسکن برای دیدن اینکه
 `serp_text` تازه چقدر پوشش شهر را بالاتر می‌برد.
+
+---
+
+## ۱۱ — وضعیت پس از این مرحله
+
+| مخزن | commit روی `main` | آزمون |
+| --- | --- | --- |
+| `alisport1384/qwenscanner` | `d5be762` (پس از `043655d`) | `npm test` ۶/۶ سبز + سنجش روی `workerd` و D1 محلی |
+| `alisport1384/IronPin1` | `acad8b5` | CI `51974534985` چهار job سبز |
+
+- نسخهٔ منتشرشدهٔ سرور همچنان ۲.۱.۰ است و **deploy انجام نشده**؛ دادهٔ زندهٔ `qwen-scanner.qwen-rag.workers.dev` هنوز ۲.۰.۰ است.
+- پنل روی `workerd` محلی با ۴۰۰ ردیف واقعی بالا است (`http://0.0.0.0:8799`) و همان پنل و `/sources` را نشان می‌دهد که بعد از deploy روی producción دیده می‌شود.
+- قدم بعدی: `npx wrangler deploy` → `POST /api/places/backfill {"limit":2000}` → مقایسهٔ `/api/places` → یک چرخهٔ اسکن کامل برای سنجش اثر `serp_text` تازه.
