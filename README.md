@@ -8,13 +8,15 @@
 
 ## کارکرد سرور
 
-1. **جستجو با دو موتور اولویت‌دار، ۹ موتور پشتیبان و ۶ دایرکتوری کانال ایرانی**
+1. **جستجو با دو موتور اولویت‌دار، ۶ موتور پشتیبان و ۴ دایرکتوری کانال ایرانی**
    - موتور اول و دوم (EdgeSearch JSON API، مسیر `/api/v1/search?q=`):
      1. `ihack` — `https://search.ihack.uk`
      2. `edgesearch` — `https://edgesearch.alisportrst.workers.dev`
    - موتورهای پشتیبان؛ فقط وقتی هر دو موتور بالا در استراحت/خطا هستند:
-     `ddg-lite`, `yahoo`, `bing`, `ddg`, `naver`, `bing-html`, `yahoo-ca`, `gerdoo`, `zarebin`
-   - دایرکتوری‌های کانال: `mychannels.ir`, `canaljoo.ir`, `canalha.ir`, `joinchannel.ir`, `cafechannel.ir`, `linkdoniwebsit.ir`
+     `ddg`, `ddg-lite`, `bing`, `naver`, `bing-html`, `gerdoo` (به ترتیب نرخ موفقیت واقعی)
+   - دایرکتوری‌های کانال: `mychannels.ir`, `joinchannel.ir`, `cafechannel.ir`, `linkdoniwebsit.ir`
+   - حذف‌شده‌ها (۰ نتیجه در ~۶۰۰۰ جستجوی زنده): `yahoo`, `yahoo-ca`, `zarebin`,
+     `canaljoo.ir`, `canalha.ir`
    - پاسخ نامعتبر (HTML یا JSON شکسته) «پاسخ خالی» شمرده نمی‌شود؛ موتور به استراحت می‌رود تا موتور بعدی پاسخ دهد.
 2. **کشف و تفکیک ۳ فهرست منبع**
    - وب‌سایت‌های فروش و پخش کالا (`part=0`)

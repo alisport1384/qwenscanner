@@ -53,6 +53,14 @@ export const EDGE_SEARCH_PROVIDERS = [
 export const SEARCH_PROVIDERS = [
   ...EDGE_SEARCH_PROVIDERS,
   {
+    id: 'ddg',
+    title: 'داک‌داک‌گو',
+    group: 'engine',
+    siteOperator: true,
+    timeoutMs: 9000,
+    buildUrl: (q) => `https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`,
+  },
+  {
     id: 'ddg-lite',
     title: 'داک‌داک‌گو سبک',
     group: 'engine',
@@ -61,28 +69,12 @@ export const SEARCH_PROVIDERS = [
     buildUrl: (q) => `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(q)}`,
   },
   {
-    id: 'yahoo',
-    title: 'یاهو',
-    group: 'engine',
-    siteOperator: true,
-    timeoutMs: 10000,
-    buildUrl: (q) => `https://uk.search.yahoo.com/search?p=${encodeURIComponent(q)}`,
-  },
-  {
     id: 'bing',
     title: 'بینگ RSS',
     group: 'engine',
     siteOperator: true,
     timeoutMs: 9000,
     buildUrl: (q) => `https://www.bing.com/search?q=${encodeURIComponent(q)}&format=rss`,
-  },
-  {
-    id: 'ddg',
-    title: 'داک‌داک‌گو',
-    group: 'engine',
-    siteOperator: true,
-    timeoutMs: 9000,
-    buildUrl: (q) => `https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`,
   },
   {
     id: 'naver',
@@ -101,30 +93,12 @@ export const SEARCH_PROVIDERS = [
     buildUrl: (q) => `https://www.bing.com/search?q=${encodeURIComponent(q)}&setlang=fa`,
   },
   {
-    id: 'yahoo-ca',
-    title: 'یاهو ۲',
-    group: 'engine',
-    siteOperator: true,
-    timeoutMs: 10000,
-    buildUrl: (q) => `https://ca.search.yahoo.com/search?p=${encodeURIComponent(q)}`,
-  },
-  {
     id: 'gerdoo',
     title: 'گردو',
     group: 'engine',
     siteOperator: false,
     timeoutMs: 12000,
     buildUrl: (q) => `https://gerdoo.me/search/?query=${encodeURIComponent(q)}`,
-  },
-  {
-    id: 'zarebin',
-    title: 'ذره‌بین',
-    group: 'engine',
-    siteOperator: true,
-    timeoutMs: 11000,
-    buildUrl: (q) =>
-      `https://zarebin.ir/gse/api/search/?q=${encodeURIComponent(q)}&page=1&query_source=user`,
-    fallbackUrl: (q) => `https://zarebin.ir/search?q=${encodeURIComponent(q)}`,
   },
 ];
 
@@ -136,22 +110,6 @@ export const DIRECTORY_PROVIDERS = [
     host: 'mychannels.ir',
     timeoutMs: 10000,
     buildUrl: (q) => `https://mychannels.ir/search?q=${encodeURIComponent(q)}`,
-  },
-  {
-    id: 'dir:canaljoo.ir',
-    title: 'کانال‌جو',
-    group: 'directory',
-    host: 'canaljoo.ir',
-    timeoutMs: 10000,
-    buildUrl: (q) => `https://canaljoo.ir/search?q=${encodeURIComponent(q)}`,
-  },
-  {
-    id: 'dir:canalha.ir',
-    title: 'کانال‌ها',
-    group: 'directory',
-    host: 'canalha.ir',
-    timeoutMs: 10000,
-    buildUrl: (q) => `https://canalha.ir/search?q=${encodeURIComponent(q)}`,
   },
   {
     id: 'dir:joinchannel.ir',

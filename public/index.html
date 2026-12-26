@@ -427,7 +427,7 @@
     <!-- 2 preferred + 9 fallback engines + 6 directories -->
     <div class="card">
       <div class="section-title">
-        <span>وضعیت موتورها (۲ اولویت‌دار + ۹ پشتیبان) و ۶ دایرکتوری کانال</span>
+        <span>وضعیت موتورها (۲ اولویت‌دار + ۶ پشتیبان) و ۴ دایرکتوری کانال</span>
         <span class="sub">ihack اول، edgesearch دوم؛ در صورت خطا به موتورهای ثبت‌شده برمی‌گردد</span>
       </div>
       <div class="engines-grid" id="enginesGrid"></div>
@@ -659,19 +659,35 @@
       btn.disabled = true;
       btn.textContent = 'در حال بازسازی...';
       try {
+        // `force` ignores the one-hour freshness window, so a manual click always
+        // sweeps the whole table instead of answering «0» because the cron just did.
         const res = await fetch('/api/places/backfill', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ limit: 1500 }),
+          body: JSON.stringify({ limit: 2000, force: true }),
         });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
         const d = await res.json();
-        showToast(`بازسازی شهر: ${faNum(d.updated)} ردیف از ${faNum(d.scanned)} ردیف بررسی‌شده`);
-        await refresh();
+        if (!d.ok) throw new Error(d.error || 'پاسخ ناموفق');
+        const parts = [`${faNum(d.updated)} شهر تازه`];
+        if (d.rechecked) parts.push(`${faNum(d.rewritten)} بازنویسی`);
+        if (d.cleared) parts.push(`${faNum(d.cleared)} شهر کارخانه‌ای پاک‌شده`);
+        if (d.relabelled) parts.push(`${faNum(d.relabelled)} برچسب‌گذاری‌شده`);
+        const nothing = !d.updated && !d.rewritten && !d.cleared && !d.relabelled;
+        showToast(
+          nothing
+            ? `بازسازی: چیزی برای اصلاح نمانده (${faNum(d.scanned)} ردیف بدون شهر بررسی شد)`
+            : `بازسازی شهر: ${parts.join(' • ')} از ${faNum(d.scanned)} ردیف`
+        );
+        if (d.recheck_error) showToast('بازبینی ردیف‌های قدیمی خطا داد: ' + d.recheck_error);
       } catch (e) {
         showToast('خطا در بازسازی شهر: ' + e.message);
       } finally {
         btn.disabled = false;
         btn.textContent = 'بازسازی شهر ردیف‌های قدیمی';
+        // The panel refresh is separate: a rendering problem must never look like a
+        // failed backfill (that is exactly what `await refresh()` used to do).
+        loadStatus();
       }
     }
 

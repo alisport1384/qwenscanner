@@ -45,7 +45,7 @@ npx wrangler secret put CF_D1_ID
 | `src/api.js` | روتر REST API (`/api/sources`, `/api/status`, `/api/scan/trigger`, `/api/config`, `/api/products`, `/api/usage/refresh`, `/api/reset`) |
 | `src/classify.js` | طبقه‌بندی لینک‌ها (`classifyLink`، `webAddressOf` برای `tg://`/`et://`، تفکیک ۳ لیست، پیش‌نمایش `/s/`) |
 | `src/banks.js` | واژگان محصولات فولادی، تشخیص اقلام غیرفلزی (`isNonMetal`)، `tradeEvidence` / `sellsGoods`، بانک پرس‌وجوهای `FinderPlan`، پرس‌وجوهای محصولات سفارشی، شهر و خطوط تماس |
-| `src/engines.js` | اتصال به **دو موتور اولویت‌دار** (`ihack` روی `search.ihack.uk`، `edgesearch` روی `edgesearch.alisportrst.workers.dev`، هر دو با `/api/v1/search?q=` و پاسخ JSON)، **۹ موتور پشتیبان** (`ddg-lite`, `yahoo`, `bing`, `ddg`, `naver`, `bing-html`, `yahoo-ca`, `gerdoo`, `zarebin`) و **۶ دایرکتوری کانال ایرانی** |
+| `src/engines.js` | اتصال به **دو موتور اولویت‌دار** (`ihack` روی `search.ihack.uk`، `edgesearch` روی `edgesearch.alisportrst.workers.dev`، هر دو با `/api/v1/search?q=` و پاسخ JSON)، **۶ موتور پشتیبان** (`ddg`, `ddg-lite`, `bing`, `naver`, `bing-html`, `gerdoo`) و **۴ دایرکتوری کانال ایرانی**؛ پنج موتوری که در ~۶۰۰۰ جستجوی زنده هیچ نتیجه‌ای نداده بودند (`yahoo`, `yahoo-ca`, `zarebin`, `dir:canaljoo.ir`, `dir:canalha.ir`) حذف شدند |
 | `src/place.js` | شناسایی شهر منبع — پورت موتور مکان IronPin: پیش‌شمارهٔ ثابت و رقم شهرستان، تلفن همراه فقط اپراتور، لینک نقشه و مختصات (GeoNames)، آدرس نوشته‌شده، شهر/کشور خارج از ایران، شاهد و مبنای هر تشخیص |
 | `src/geo_cities.g.js` | جدول تولیدشدهٔ ۸۳۲ شهر ایران (۳۱ استان) از همان `geo_cities.g.dart` اپلیکیشن — تولیدشده، دستی ویرایش نشود |
 | `migrations/002_place.sql` | ستون‌های تازهٔ شهر/استان/کشور برای دیتابیس موجود (`ensureSchema` هم خودکار همان‌ها را می‌افزاید) |
@@ -163,7 +163,7 @@ FETCH_TIMEOUT_MS = "9000"
 | `GET` | `/api/sources` | خروجی رسمی `ironpin-sources-v1` برای اپلیکیشن IronPin (پشتیبانی از `?readable=1`, `?part=0\|1\|2`, `?product=...`, `?city=...`, `?province=...`, `?scope=iran\|abroad\|unknown`) |
 | `GET` | `/api/places` | توزیع منابع تاییدشده بر اساس شهر/استان و دامنهٔ داخل یا خارج ایران |
 | `POST` | `/api/places/backfill` | بازسازی `city`/`province`/`city_basis` ردیف‌های قدیمی از متن ذخیره‌شده روی همان ردیف (`{ limit }`) |
-| `GET` | `/api/status` | وضعیت کامل چرخه، شمارش ۳ لیست، وضعیت ۱۱ موتور (۲ اولویت‌دار + ۹ پشتیبان) و ۶ دایرکتوری، پوشش شهر (`ok_city_known`/`ok_city_unknown`/`ok_abroad`)، محصولات سفارشی و مصرف Cloudflare |
+| `GET` | `/api/status` | وضعیت کامل چرخه، شمارش ۳ لیست، وضعیت موتورها (۲ اولویت‌دار + ۶ پشتیبان + ۴ دایرکتوری)، پوشش شهر (`ok_city_known`/`ok_city_unknown`/`ok_abroad`)، محصولات سفارشی و مصرف Cloudflare |
 | `POST` | `/api/scan/trigger` | اجرای فوری یک برش اسکن (یا شروع چرخه جدید در صورت بیکار بودن) |
 | `POST` | `/api/config` | تغییر بازه اسکن خودکار (`refresh_hours`: ۱ تا ۱۶۸) و بازه نگهداری منابع (`retention_months`: ۱ تا ۳۶، پیش‌فرض ۶) |
 | `POST` | `/api/sources/purge` | پاک‌سازی دستی منابع (`{ mode: "older", months }` یا `{ mode: "all" }` برای حذف همهٔ منابع) |

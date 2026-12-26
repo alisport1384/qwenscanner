@@ -17,6 +17,7 @@ import {
 } from './finder.js';
 import { evaluateGuards, getUsage, refreshUsage } from './usage.js';
 import { platformGroups, platformOf, platformScopeOf } from './platforms.js';
+import { DIRECTORY_PROVIDERS, EDGE_SEARCH_PROVIDERS, SEARCH_PROVIDERS } from './engines.js';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -98,8 +99,13 @@ export async function handleApi(request, env, ctx) {
     return json({
       ok: true,
       mode: 'searcher2-only',
-      version: '2.1.0',
-      engines: { first: 'ihack', second: 'edgesearch', fallback: 9 },
+      version: '2.1.1',
+      engines: {
+        first: 'ihack',
+        second: 'edgesearch',
+        fallback: SEARCH_PROVIDERS.length - EDGE_SEARCH_PROVIDERS.length,
+        directories: DIRECTORY_PROVIDERS.length,
+      },
       place: { engine: 'ironpin-port', scope: ['iran', 'abroad', 'unknown'] },
       // داخلی/خارجی = the platform family, not the seller's country.
       platforms: platformGroups(),
@@ -365,7 +371,12 @@ export async function handleApi(request, env, ctx) {
   // Re-derives city/province for rows stored before place intelligence existed.
   if (path === '/api/places/backfill' && request.method === 'POST') {
     const body = await readBody(request);
-    const result = await backfillPlaces(env, { now: Date.now(), limit: body.limit });
+    const result = await backfillPlaces(env, {
+      now: Date.now(),
+      limit: body.limit,
+      // A manual click must sweep even if the cron touched the rows a minute ago.
+      force: body.force === true,
+    });
     return json(result);
   }
 

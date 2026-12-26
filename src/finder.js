@@ -91,7 +91,7 @@ export async function ensureSchema(env, { force = false } = {}) {
  * intelligence (v2.0.0 wrote «نامشخص» for 55% of a live database). No network:
  * only the contact lines, the title and the search snippet already on the row.
  */
-export async function backfillPlaces(env, { now = Date.now(), limit = 400 } = {}) {
+export async function backfillPlaces(env, { now = Date.now(), limit = 400, force = false } = {}) {
   await ensureSchema(env);
   const rows = (
     await env.DB.prepare(
@@ -140,7 +140,7 @@ export async function backfillPlaces(env, { now = Date.now(), limit = 400 } = {}
     await env.DB.batch(stmts.slice(i, i + 35));
   }
 
-  const recheck = await recheckLegacyPlaces(env, { now, limit });
+  const recheck = await recheckLegacyPlaces(env, { now, limit, force });
   return { ok: true, scanned: rows.length, updated, ...recheck };
 }
 
@@ -167,7 +167,7 @@ const MILL_CLEARED_BASIS = 'حذف‌شده: نام کارخانه/محصول';
  *
  * A row whose old city survives both tests keeps it and is only labelled honestly.
  */
-async function recheckLegacyPlaces(env, { now = Date.now(), limit = 400 } = {}) {
+async function recheckLegacyPlaces(env, { now = Date.now(), limit = 400, force = false } = {}) {
   let rows = [];
   try {
     rows = (
@@ -182,11 +182,18 @@ async function recheckLegacyPlaces(env, { now = Date.now(), limit = 400 } = {}) 
          ORDER BY updated_at ASC
          LIMIT ?1`
       )
-        .bind(Math.min(2000, Math.max(1, Number(limit) || 400)), now - STALE_MS)
+        .bind(Math.min(2000, Math.max(1, Number(limit) || 400)), force ? now + 1 : now - STALE_MS)
         .all()
     ).results || [];
-  } catch {
-    return { rechecked: 0, rewritten: 0, cleared: 0, relabelled: 0 };
+  } catch (err) {
+    // Silent zeros looked like «nothing to do»; the caller must see the reason.
+    return {
+      rechecked: 0,
+      rewritten: 0,
+      cleared: 0,
+      relabelled: 0,
+      recheck_error: err?.message || 'recheck_failed',
+    };
   }
   if (!rows.length) return { rechecked: 0, rewritten: 0, cleared: 0, relabelled: 0 };
 

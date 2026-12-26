@@ -651,6 +651,35 @@ assert.ok(backfillJson.scanned >= 1);
   assert.equal(rows.get('fixed-row').city, 'کرج', 'own address beats the old value');
 }
 
+// 3e. The panel's own call shape: {limit, force:true} must sweep even the row the
+// previous call just touched, and must answer with every counter the toast prints.
+{
+  const rows = env.DB.__tables.sources;
+  rows.set('forced-row', {
+    key: 'forced-row', url: 'https://forced.example/', kind: 'site', part: 0,
+    host: 'forced.example', handle: '', name: 'میلگرد نیشابور', title: '',
+    site_name: '', contact: '', serp_text: '', city: 'نیشابور', province: '',
+    country: '', place_scope: 'unknown', city_basis: '', city_evidence: '',
+    has_table: 0, readable: 1, state: 'ok', matched_product: '', discovered_from: '',
+    provider: '', note: '', verified_at: 1700000000000, updated_at: 1700000000000,
+  });
+  const call = (body) =>
+    handleApi(
+      new Request('https://example.com/api/places/backfill', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+      env
+    );
+  const first = await (await call({ limit: 2000, force: true })).json();
+  for (const key of ['ok', 'scanned', 'updated', 'rechecked', 'rewritten', 'cleared', 'relabelled']) {
+    assert.ok(key in first, `backfill answer must carry ${key}`);
+  }
+  assert.equal(rows.get('forced-row').city, 'نامشخص', 'force must sweep the mill-named row');
+  assert.equal(first.recheck_error, undefined);
+}
+
 // 4. /api/status is lightweight (no sources array), exposes limits/guards & default 6-month retention
 const resStatus = await handleApi(new Request('https://example.com/api/status'), env);
 const statusJson = await resStatus.json();

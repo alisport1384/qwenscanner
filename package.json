@@ -15,5 +15,5 @@
   "devDependencies": {
     "wrangler": "^4.86.0"
   },
-  "version": "2.1.0"
+  "version": "2.1.1"
 }

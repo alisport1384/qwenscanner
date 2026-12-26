@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  ALL_PROVIDERS,
   DIRECTORY_PROVIDERS,
   EDGE_SEARCH_PROVIDERS,
   SEARCH_PROVIDERS,
@@ -12,12 +13,23 @@ import {
   unwrapResultLink,
 } from '../src/engines.js';
 
-// 2 preferred EdgeSearch endpoints + the 9 registered fallback engines
-assert.equal(SEARCH_PROVIDERS.length, 11);
+// 2 preferred EdgeSearch endpoints + the 6 registered fallback engines that still
+// answer. The five that never returned a result in ~6000 live searches are gone:
+// yahoo (0 ok / 798 fail), yahoo-ca (0/789), zarebin (0/437, 403), and the channel
+// directories canaljoo.ir (0/110, 404) and canalha.ir (0/110, network).
+assert.equal(SEARCH_PROVIDERS.length, 8);
 assert.equal(EDGE_SEARCH_PROVIDERS.length, 2);
-assert.equal(DIRECTORY_PROVIDERS.length, 6);
+assert.equal(DIRECTORY_PROVIDERS.length, 4);
+const ids = new Set(ALL_PROVIDERS.map((p) => p.id));
+for (const dead of ['yahoo', 'yahoo-ca', 'zarebin', 'dir:canaljoo.ir', 'dir:canalha.ir']) {
+  assert.ok(!ids.has(dead), `${dead} must stay removed: it never answered`);
+}
+// The ones the counters say do answer must still be registered.
+for (const alive of ['ddg', 'ddg-lite', 'gerdoo', 'naver', 'bing', 'bing-html']) {
+  assert.ok(ids.has(alive), `${alive} answers in production and must stay`);
+}
 
-// Preferred order is explicit: ihack first, edgesearch second, then the old nine
+// Preferred order is explicit: ihack first, edgesearch second, then the fallbacks
 assert.deepEqual(
   SEARCH_PROVIDERS.slice(0, 2).map((p) => p.id),
   ['ihack', 'edgesearch']
