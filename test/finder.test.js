@@ -375,6 +375,13 @@ function createMockD1() {
               .sort((a, b) => b.c - a.c),
           };
         }
+        if (s.startsWith('SELECT key, url, kind, name, title, site_name, contact, serp_text')) {
+          return {
+            results: [...tables.sources.values()]
+              .filter((r) => !r.city_basis && r.city && r.city !== 'نامشخص')
+              .slice(0, Number(args[0])),
+          };
+        }
         if (s.startsWith('SELECT key, url, name, title, site_name, contact, serp_text')) {
           return {
             results: [...tables.sources.values()]
@@ -607,6 +614,42 @@ const backfill = await handleApi(
 const backfillJson = await backfill.json();
 assert.equal(backfillJson.ok, true);
 assert.ok(backfillJson.scanned >= 1);
+
+// 3d2. Legacy rows: a city the model took from a mill name is cleared, a city its own
+// fields still prove is kept, and a city the fields contradict is corrected.
+{
+  const rows = env.DB.__tables.sources;
+  const legacy = (key, extra) => {
+    rows.set(key, {
+      key, url: `https://${key}.example/`, kind: 'site', part: 0, host: `${key}.example`,
+      handle: '', name: '', title: '', site_name: '', contact: '', serp_text: '',
+      city: '', province: '', country: '', place_scope: 'unknown', city_basis: '',
+      city_evidence: '', serp_text: '', has_table: 0, readable: 1, state: 'ok',
+      matched_product: '', discovered_from: '', provider: '', note: '',
+      verified_at: 1700000000000, updated_at: 1700000000000, ...extra,
+    });
+  };
+  legacy('mill-row', { name: 'میلگرد نیشابور | قیمت روز', city: 'نیشابور' });
+  legacy('kept-row', { name: 'آهن فروشی', contact: 'دفتر ما در تهران، تلفن 02188451234', city: 'تهران' });
+  legacy('fixed-row', { name: 'فولاد گستر', contact: 'نشانی: کرج، شهرک صنعتی', city: 'سیرجان' });
+
+  const recheck = await handleApi(
+    new Request('https://example.com/api/places/backfill', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ limit: 50 }),
+    }),
+    env
+  );
+  const out = await recheck.json();
+  assert.ok(out.rechecked >= 3, 'legacy rows are rechecked');
+
+  assert.equal(rows.get('mill-row').city, 'نامشخص', 'mill name is not a seller city');
+  assert.ok(rows.get('mill-row').city_basis.startsWith('حذف‌شده'), rows.get('mill-row').city_basis);
+  assert.equal(rows.get('kept-row').city, 'تهران');
+  assert.ok(!rows.get('kept-row').city_basis.startsWith('حذف‌شده'), rows.get('kept-row').city_basis);
+  assert.equal(rows.get('fixed-row').city, 'کرج', 'own address beats the old value');
+}
 
 // 4. /api/status is lightweight (no sources array), exposes limits/guards & default 6-month retention
 const resStatus = await handleApi(new Request('https://example.com/api/status'), env);

@@ -31,7 +31,14 @@ import {
   timedFetch,
 } from './engines.js';
 import { checkFreeTierGuards, refreshUsage } from './usage.js';
-import { evidenceLine, resolvePlace, resolvePlaceForSource } from './place.js';
+import {
+  evidenceLine,
+  latin,
+  provinceOf,
+  resolvePlace,
+  resolvePlaceForSource,
+  withoutMillNames,
+} from './place.js';
 import { judgePublicPage, parsePublicPage } from './verifier.js';
 
 export const MAX_PER_PART = 500;
@@ -131,7 +138,100 @@ export async function backfillPlaces(env, { now = Date.now(), limit = 400 } = {}
   for (let i = 0; i < stmts.length; i += 35) {
     await env.DB.batch(stmts.slice(i, i + 35));
   }
-  return { ok: true, scanned: rows.length, updated };
+
+  const recheck = await recheckLegacyPlaces(env, { now, limit });
+  return { ok: true, scanned: rows.length, updated, ...recheck };
+}
+
+/** Legacy rows wrote «مدل نسخهٔ ۲.۰.۰» as basis; anything else is already ours. */
+const LEGACY_BASIS = 'مدل نسخهٔ ۲.۰.۰ (شاهد بازیافت‌نشده)';
+const MILL_CLEARED_BASIS = 'حذف‌شده: نام کارخانه/محصول';
+
+/**
+ * The rows written before place intelligence have a city but no evidence: v2.0.0 took
+ * it from the model reading the page, and the page text was not kept. Two things can
+ * be said about them without guessing:
+ *
+ *  1. if their own fields still name a place, that evidence replaces the old value;
+ *  2. if the old city *only* appears inside a producer designation («میلگرد نیشابور»),
+ *     it was the place of manufacture and is cleared — that was the correction the
+ *     owner gave: «محلی که فروشنده حضور دارد مهم است، نه اسم محل تولید».
+ *
+ * A row whose old city survives both tests keeps it and is only labelled honestly.
+ */
+async function recheckLegacyPlaces(env, { now = Date.now(), limit = 400 } = {}) {
+  let rows = [];
+  try {
+    rows = (
+      await env.DB.prepare(
+        `SELECT key, url, kind, name, title, site_name, contact, serp_text,
+                city, province, place_scope, city_basis
+         FROM sources
+         WHERE city_basis = '' AND city != 'نامشخص'
+         ORDER BY updated_at DESC
+         LIMIT ?1`
+      )
+        .bind(Math.min(2000, Math.max(1, Number(limit) || 400)))
+        .all()
+    ).results || [];
+  } catch {
+    return { rechecked: 0, rewritten: 0, cleared: 0, relabelled: 0 };
+  }
+  if (!rows.length) return { rechecked: 0, rewritten: 0, cleared: 0, relabelled: 0 };
+
+  const setAll = env.DB.prepare(
+    `UPDATE sources SET city = ?2, province = ?3, country = ?4, place_scope = ?5,
+       city_basis = ?6, city_evidence = ?7, updated_at = ?8
+     WHERE key = ?1`
+  );
+
+  let rewritten = 0;
+  let cleared = 0;
+  let relabelled = 0;
+  const stmts = [];
+  for (const row of rows) {
+    const name = `${row.site_name} ${row.title} ${row.name}`.trim();
+    const place = resolvePlaceForSource({
+      name,
+      contact: row.contact,
+      snippet: row.serp_text,
+      url: row.url,
+      key: row.key,
+    });
+    if (place.city !== 'نامشخص') {
+      rewritten++;
+      stmts.push(
+        setAll.bind(
+          row.key, place.city, place.province, place.country, place.scope,
+          place.basis, evidenceLine(place), now
+        )
+      );
+      continue;
+    }
+
+    // Does the old city survive when producer designations are removed?
+    const fieldText = withoutMillNames(`${name} ${row.contact || ''} ${row.serp_text || ''}`);
+    const survives = fieldText.includes(latin(row.city));
+    if (!survives) {
+      cleared++;
+      stmts.push(
+        setAll.bind(row.key, 'نامشخص', '', '', 'unknown', MILL_CLEARED_BASIS, 'تنها در نام کارخانه/محصول آمده بود', now)
+      );
+      continue;
+    }
+    relabelled++;
+    stmts.push(
+      setAll.bind(
+        row.key, row.city, row.province || provinceOf(row.city), row.country || '',
+        row.place_scope && row.place_scope !== 'unknown' ? row.place_scope : 'iran',
+        LEGACY_BASIS, 'شهر از نسخهٔ ۲.۰.۰؛ شاهدی برای بازتولید نمانده است', now
+      )
+    );
+  }
+  for (let i = 0; i < stmts.length; i += 30) {
+    await env.DB.batch(stmts.slice(i, i + 30));
+  }
+  return { rechecked: rows.length, rewritten, cleared, relabelled };
 }
 
 async function getMetaJson(env, key, fallback) {
