@@ -146,6 +146,13 @@ export async function backfillPlaces(env, { now = Date.now(), limit = 400 } = {}
 
 /** Legacy rows wrote «مدل نسخهٔ ۲.۰.۰» as basis; anything else is already ours. */
 const LEGACY_BASIS = 'مدل نسخهٔ ۲.۰.۰ (شاهد بازیافت‌نشده)';
+
+/**
+ * A row touched less than this long ago is left alone: rows that already match are
+ * skipped without a write, so without a freshness window the same first page would be
+ * revisited forever and later rows would never be swept.
+ */
+const STALE_MS = 60 * 60 * 1000;
 const MILL_CLEARED_BASIS = 'حذف‌شده: نام کارخانه/محصول';
 
 /**
@@ -171,10 +178,11 @@ async function recheckLegacyPlaces(env, { now = Date.now(), limit = 400 } = {}) 
          WHERE city != 'نامشخص'
            AND (city_basis = ''
                 OR city_basis IN ('نام سایت/کانال', 'نشانهٔ حضور فروشنده در متن'))
-         ORDER BY updated_at DESC
+           AND updated_at < ?2
+         ORDER BY updated_at ASC
          LIMIT ?1`
       )
-        .bind(Math.min(2000, Math.max(1, Number(limit) || 400)))
+        .bind(Math.min(2000, Math.max(1, Number(limit) || 400)), now - STALE_MS)
         .all()
     ).results || [];
   } catch {

@@ -378,7 +378,7 @@ function createMockD1() {
         if (s.startsWith('SELECT key, url, kind, name, title, site_name, contact, serp_text')) {
           return {
             results: [...tables.sources.values()]
-              .filter((r) => !r.city_basis && r.city && r.city !== 'نامشخص')
+              .filter((r) => r.city && r.city !== 'نامشخص' && Number(r.updated_at || 0) < Number(args[1] || Infinity))
               .slice(0, Number(args[0])),
           };
         }
