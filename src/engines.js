@@ -1,8 +1,22 @@
 /**
  * هوش جستجوگر ۲ — Multi-engine SERP & Iranian Channel Directory clients.
- * Faithful port of IronPin2 `lib/data/source_finder_io.dart`:
- * 9 search engines (ddg-lite, yahoo, bing, ddg, naver, bing-html, yahoo-ca, gerdoo, zarebin)
- * + 6 channel directories (mychannels.ir, canaljoo.ir, canalha.ir, joinchannel.ir, cafechannel.ir, linkdoniwebsit.ir).
+ *
+ * Engine order (by explicit user decision):
+ *   1. `ihack`      — EdgeSearch JSON API on https://search.ihack.uk
+ *   2. `edgesearch` — the same EdgeSearch contract on its own server,
+ *                     https://edgesearch.alisportrst.workers.dev
+ *   3. the nine registered engines (ddg-lite, yahoo, bing, ddg, naver,
+ *      bing-html, yahoo-ca, gerdoo, zarebin) — only when both preferred
+ *      endpoints are cooling down or failing.
+ * plus 6 channel directories (mychannels.ir, canaljoo.ir, canalha.ir,
+ * joinchannel.ir, cafechannel.ir, linkdoniwebsit.ir).
+ *
+ * `ihack` and `edgesearch` speak the EdgeSearch JSON contract:
+ *   GET /api/v1/search?q=… → { query, results: [
+ *     { title, url, snippets: [string], engines: [string] } ],
+ *     partial: bool, engine_errors: [{ engine, error }] }
+ * A non-200 answer, unparsable JSON or a shape without `results` is a provider
+ * failure (cooldown), never an empty answer, so the next provider is tried.
  */
 
 import { queryTokens, normalizeText, usesSiteOperator } from './banks.js';
@@ -11,7 +25,33 @@ import { webAddressOf } from './classify.js';
 export const SEARCH_UA =
   'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
 
+export const EDGE_SEARCH_PROVIDERS = [
+  {
+    id: 'ihack',
+    title: 'آی‌هک (EdgeSearch)',
+    group: 'engine',
+    kind: 'edgesearch',
+    preferred: 1,
+    // The engines behind this endpoint index t.me/s/… pages, so `site:` is
+    // honoured in live tests (2026-12-26); it is still only a hint.
+    siteOperator: true,
+    timeoutMs: 18000,
+    buildUrl: (q) => `https://search.ihack.uk/api/v1/search?q=${encodeURIComponent(q)}`,
+  },
+  {
+    id: 'edgesearch',
+    title: 'EdgeSearch (سرور مستقل)',
+    group: 'engine',
+    kind: 'edgesearch',
+    preferred: 2,
+    siteOperator: true,
+    timeoutMs: 18000,
+    buildUrl: (q) => `https://edgesearch.alisportrst.workers.dev/api/v1/search?q=${encodeURIComponent(q)}`,
+  },
+];
+
 export const SEARCH_PROVIDERS = [
+  ...EDGE_SEARCH_PROVIDERS,
   {
     id: 'ddg-lite',
     title: 'داک‌داک‌گو سبک',
@@ -142,6 +182,7 @@ export const DIRECTORY_PROVIDERS = [
 export const ALL_PROVIDERS = [...SEARCH_PROVIDERS, ...DIRECTORY_PROVIDERS];
 
 const ENGINE_HOSTS = [
+  'search.ihack.uk', 'ihack.uk', 'alisportrst.workers.dev', 'workers.dev',
   'duckduckgo.com', 'bing.com', 'microsoft.com', 'msn.com', 'live.com',
   'gerdoo.me', 'zarebin.ir', 'yahoo.com', 'yimg.com', 'yahooapis.com',
   'naver.com', 'naver.net', 'pstatic.net', 'google.com', 'gstatic.com',
@@ -259,9 +300,65 @@ function collectJsonAnchors(node, add, depth = 0) {
 }
 
 /**
+ * Reads the EdgeSearch JSON answer (`ihack`, `edgesearch`).
+ *
+ * Returns `{ results, errors, partial, ok }`. `ok:false` means the body was not
+ * the documented contract at all (html error page, truncated JSON, `{error:…}`),
+ * which the caller must treat as a provider failure.
+ */
+export function readEdgeSearchResults(body) {
+  const raw = String(body || '').slice(0, 400_000).trim();
+  if (!raw || (raw[0] !== '{' && raw[0] !== '[')) return { ok: false, results: [] };
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { ok: false, results: [] };
+  }
+  const list = Array.isArray(parsed) ? parsed : parsed?.results;
+  if (!Array.isArray(list)) return { ok: false, results: [] };
+  const out = [];
+  const index = new Map();
+  for (const item of list.slice(0, 80)) {
+    if (!item || typeof item !== 'object') continue;
+    const url = String(item.url || item.link || '').trim();
+    if (!url.startsWith('http')) continue;
+    const title = String(item.title || item.name || '').trim();
+    const snippets = Array.isArray(item.snippets)
+      ? item.snippets
+      : item.snippets
+        ? [item.snippets]
+        : [];
+    const desc = snippets
+      .map((x) => String(x || '').trim())
+      .filter(Boolean)
+      .join(' • ');
+    const text = oneLine(`${title}${desc ? ` — ${desc}` : ''}`, 280);
+    const idx = index.get(url);
+    if (idx == null) {
+      index.set(url, out.length);
+      out.push({ url, text, engines: Array.isArray(item.engines) ? item.engines.map(String) : [] });
+    } else if (text.length > out[idx].text.length) {
+      out[idx].text = text;
+    }
+  }
+  return {
+    ok: true,
+    results: out,
+    partial: Boolean(parsed?.partial),
+    errors: Array.isArray(parsed?.engine_errors) ? parsed.engine_errors : [],
+    query: typeof parsed?.query === 'string' ? parsed.query : '',
+  };
+}
+
+/**
  * Fast, bounded SERP parser supporting HTML, Bing RSS XML, and Zarebin JSON.
  */
 export function readSearchResults(body, providerId = '') {
+  if (providerId === 'ihack' || providerId === 'edgesearch') {
+    const edge = readEdgeSearchResults(body);
+    if (edge.ok) return edge.results;
+  }
   const raw = String(body || '').slice(0, 220_000);
   const out = [];
   const index = new Map();
@@ -412,7 +509,12 @@ export async function querySearchProvider(provider, query, fetchFn = timedFetch)
   try {
     res = await fetchFn(target, {
       timeoutMs: provider.timeoutMs,
-      headers: provider.id === 'zarebin' ? { Accept: 'application/json,text/html;q=0.8' } : {},
+      headers:
+        provider.kind === 'edgesearch'
+          ? { Accept: 'application/json' }
+          : provider.id === 'zarebin'
+            ? { Accept: 'application/json,text/html;q=0.8' }
+            : {},
     });
   } catch (err) {
     return { status: 'network', results: [], reason: err?.name === 'AbortError' ? 'timeout' : 'network' };
@@ -423,6 +525,33 @@ export async function querySearchProvider(provider, query, fetchFn = timedFetch)
     text = await res.text();
   } catch {
     return { status: 'network', results: [], reason: 'read_error' };
+  }
+
+  // EdgeSearch answers are JSON only: an HTML page is a provider failure.
+  if (provider.kind === 'edgesearch') {
+    if (isChallengeOrBlocked(res.status, text)) {
+      return {
+        status: 'blocked',
+        httpStatus: res.status,
+        results: [],
+        reason: res.status === 429 ? 'rate_limit_429' : `blocked_${res.status}`,
+      };
+    }
+    if (res.status >= 400) {
+      return { status: 'http_error', httpStatus: res.status, results: [], reason: `http_${res.status}` };
+    }
+    const edge = readEdgeSearchResults(text);
+    if (!edge.ok) {
+      return { status: 'bad_json', httpStatus: res.status, results: [], reason: 'bad_json' };
+    }
+    return {
+      status: 'ok',
+      httpStatus: res.status,
+      results: edge.results,
+      body: text,
+      partial: edge.partial,
+      engine_errors: edge.errors,
+    };
   }
 
   if (isChallengeOrBlocked(res.status, text)) {

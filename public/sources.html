@@ -304,7 +304,7 @@
           return false;
         }
         if (!q) return true;
-        const hay = `${s.name} ${s.title} ${s.url} ${s.city} ${s.matched_product} ${s.kind}`.toLowerCase();
+        const hay = `${s.name} ${s.title} ${s.url} ${s.city} ${s.province || ''} ${s.city_evidence || ''} ${s.matched_product} ${s.kind}`.toLowerCase();
         return hay.includes(q);
       });
 
@@ -335,7 +335,11 @@
             </td>
             <td><a class="src-link" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url)}</a></td>
             <td><span class="badge b-muted">${esc(kindName)}</span> ${readBadge}${tableBadge}</td>
-            <td>${esc(s.city || 'نامشخص')}</td>
+            <td>
+              ${esc(s.city || 'نامشخص')}${s.place_scope === 'abroad' ? ' <span class="badge b-amber">خارج از ایران</span>' : ''}
+              ${s.province ? `<div class="sub">استان ${esc(s.province)}</div>` : ''}
+              ${s.city_basis ? `<div class="sub">${esc(s.city_basis)}</div>` : ''}
+            </td>
             <td>${prodBadge}<span class="sub">${esc(s.provider || '')}</span></td>
             <td class="sub">${faDate(s.verified_at)}</td>
           </tr>`;

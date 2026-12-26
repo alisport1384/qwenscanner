@@ -5,7 +5,9 @@
 import {
   DEFAULT_RETENTION_MONTHS,
   addCustomProduct,
+  backfillPlaces,
   deleteCustomProduct,
+  ensureSchema,
   getConfig,
   getEngineStats,
   getState,
@@ -53,6 +55,11 @@ function formatSourceRow(r) {
     title: r.title || '',
     site_name: r.site_name || '',
     city: r.city || 'نامشخص',
+    province: r.province || '',
+    country: r.country || '',
+    place_scope: r.place_scope || 'unknown',
+    city_basis: r.city_basis || '',
+    city_evidence: r.city_evidence || '',
     contact: r.contact || '',
     has_table: Boolean(r.has_table),
     matched_product: r.matched_product || '',
@@ -72,19 +79,41 @@ export async function handleApi(request, env, ctx) {
   const path = url.pathname.replace(/\/+$/, '');
 
   if (path === '/api/health' && request.method === 'GET') {
-    return json({ ok: true, mode: 'searcher2-only', version: '2.0.0' });
+    return json({
+      ok: true,
+      mode: 'searcher2-only',
+      version: '2.1.0',
+      engines: { first: 'ihack', second: 'edgesearch', fallback: 9 },
+      place: { engine: 'ironpin-port', scope: ['iran', 'abroad', 'unknown'] },
+    });
   }
 
   // Full sources list endpoint (consumed by IronPin2 & dedicated /sources.html page)
   if (path === '/api/sources' && request.method === 'GET') {
+    await ensureSchema(env);
     const onlyReadable = url.searchParams.get('readable') === '1';
     const partParam = url.searchParams.get('part');
     const productParam = (url.searchParams.get('product') || '').trim();
     const customOnly = url.searchParams.get('custom') === '1';
+    const cityParam = (url.searchParams.get('city') || '').trim();
+    const provinceParam = (url.searchParams.get('province') || '').trim();
+    const scopeParam = (url.searchParams.get('scope') || '').trim();
     const state = await getState(env);
 
     const where = ["state = 'ok'"];
     const binds = [];
+    if (cityParam) {
+      binds.push(`%${cityParam}%`);
+      where.push(`city LIKE ?${binds.length}`);
+    }
+    if (provinceParam) {
+      binds.push(provinceParam);
+      where.push(`province = ?${binds.length}`);
+    }
+    if (scopeParam === 'iran' || scopeParam === 'abroad' || scopeParam === 'unknown') {
+      binds.push(scopeParam);
+      where.push(`place_scope = ?${binds.length}`);
+    }
     if (onlyReadable) where.push('readable = 1');
     if (partParam !== null && ['0', '1', '2'].includes(partParam)) {
       binds.push(Number(partParam));
@@ -99,7 +128,8 @@ export async function handleApi(request, env, ctx) {
     }
 
     const sql = `SELECT key, url, kind, part, readable, host, handle, name, title, site_name,
-                        city, contact, has_table, matched_product, discovered_from, provider, note, verified_at
+                        city, province, country, place_scope, city_basis, city_evidence,
+                        contact, has_table, matched_product, discovered_from, provider, note, verified_at
                  FROM sources
                  WHERE ${where.join(' AND ')}
                  ORDER BY part ASC, verified_at DESC
@@ -114,6 +144,9 @@ export async function handleApi(request, env, ctx) {
       social: sources.filter((s) => s.part === 1).length,
       domestic: sources.filter((s) => s.part === 2).length,
       custom: sources.filter((s) => Boolean(s.matched_product)).length,
+      city_known: sources.filter((s) => s.city && s.city !== 'نامشخص').length,
+      city_unknown: sources.filter((s) => !s.city || s.city === 'نامشخص').length,
+      abroad: sources.filter((s) => s.place_scope === 'abroad').length,
     };
 
     return json({
@@ -133,7 +166,7 @@ export async function handleApi(request, env, ctx) {
     const retentionMonths = config.retention_months || DEFAULT_RETENTION_MONTHS;
     const retentionCutoff = now - retentionMonths * 30 * 24 * 3600_000;
 
-    const [state, enginesMap, usage, aggRows, taskCountRow, productsRes, expiredRow] =
+    const [state, enginesMap, usage, aggRows, taskCountRow, productsRes, expiredRow, placeRow] =
       await Promise.all([
         getState(env),
         getEngineStats(env),
@@ -152,6 +185,12 @@ export async function handleApi(request, env, ctx) {
         )
           .bind(retentionCutoff)
           .first(),
+        env.DB.prepare(
+          `SELECT COUNT(*) AS total,
+                  SUM(CASE WHEN city != 'نامشخص' THEN 1 ELSE 0 END) AS city_known,
+                  SUM(CASE WHEN place_scope = 'abroad' THEN 1 ELSE 0 END) AS abroad
+           FROM sources WHERE state = 'ok'`
+        ).first(),
       ]);
 
     const counts = {
@@ -168,6 +207,9 @@ export async function handleApi(request, env, ctx) {
       expired_retention: Number(expiredRow?.c || 0),
       pending_tasks: Number(taskCountRow?.c || 0),
       custom_products: (productsRes.results || []).length,
+      ok_city_known: Number(placeRow?.city_known || 0),
+      ok_city_unknown: Math.max(0, Number(placeRow?.total || 0) - Number(placeRow?.city_known || 0)),
+      ok_abroad: Number(placeRow?.abroad || 0),
     };
 
     for (const r of aggRows.results || []) {
@@ -260,6 +302,38 @@ export async function handleApi(request, env, ctx) {
     if (!id) return json({ ok: false, error: 'شناسه محصول الزامی است' }, 400);
     const deleted = await deleteCustomProduct(env, id);
     return json({ ok: deleted });
+  }
+
+  // City distribution of the accepted sources (سند: «این منبع در شهر x فعالیت دارد»)
+  if (path === '/api/places' && request.method === 'GET') {
+    await ensureSchema(env);
+    const rows =
+      (
+        await env.DB.prepare(
+          `SELECT city, province, place_scope, COUNT(*) AS c
+           FROM sources WHERE state = 'ok'
+           GROUP BY city, province, place_scope
+           ORDER BY c DESC LIMIT 200`
+        ).all()
+      ).results || [];
+    const cities = rows.map((r) => ({
+      city: r.city || 'نامشخص',
+      province: r.province || '',
+      scope: r.place_scope || 'unknown',
+      count: Number(r.c || 0),
+    }));
+    return json({
+      ok: true,
+      total: cities.reduce((a, b) => a + b.count, 0),
+      cities,
+    });
+  }
+
+  // Re-derives city/province for rows stored before place intelligence existed.
+  if (path === '/api/places/backfill' && request.method === 'POST') {
+    const body = await readBody(request);
+    const result = await backfillPlaces(env, { now: Date.now(), limit: body.limit });
+    return json(result);
   }
 
   if (path === '/api/usage/refresh' && request.method === 'POST') {

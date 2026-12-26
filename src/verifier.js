@@ -3,9 +3,10 @@
  * Zero heavy DOM tree building (stays well under Cloudflare Workers' 10ms CPU limit).
  */
 
-import { contactLines, knownCity, sellsGoods, tradeEvidence } from './banks.js';
+import { contactLines, sellsGoods, tradeEvidence } from './banks.js';
 import { webAddressOf } from './classify.js';
 import { decodeEntities } from './engines.js';
+import { resolvePlaceForSource } from './place.js';
 
 const WRITTEN_CHANNELS_RE =
   /(?:https?:\/\/)?((?:t\.me|telegram\.me|eitaa\.com|ble\.ir|rubika\.ir|splus\.ir)\/[A-Za-z0-9_@/]{3,80})/g;
@@ -177,14 +178,23 @@ export function parsePublicPage(pageUrl, rawHtml) {
 }
 
 /**
- * Evaluates a public page with IronPin2 Searcher-2 verification rules.
+ * Evaluates a public page with Searcher-2 verification rules.
+ *
+ * The seller's place is resolved with the *same* ladder the IronPin application
+ * uses (written address → map link → landline prefix → unknown), over the page
+ * title, its contact lines and its visible text; `place` is returned so the row
+ * can store the city together with the evidence that produced it.
  */
 export function judgePublicPage(pageUrl, rawHtml, customKeyword = '') {
   const page = parsePublicPage(pageUrl, rawHtml);
   const evidence = tradeEvidence(`${page.title}\n${page.text}`, customKeyword);
   const sells = sellsGoods(`${page.title}\n${page.text}`, customKeyword);
   const contact = contactLines(page.text);
-  const city = knownCity(`${page.title}\n${page.site}\n${contact}`);
+  const place = resolvePlaceForSource({
+    name: `${page.site} ${page.title}`.trim(),
+    contact,
+    text: String(page.text || '').slice(0, 6000),
+  });
   return {
     title: page.title,
     site: page.site,
@@ -192,7 +202,12 @@ export function judgePublicPage(pageUrl, rawHtml, customKeyword = '') {
     sells,
     evidence,
     contact,
-    city,
+    city: place.city,
+    province: place.province,
+    country: place.country,
+    scope: place.scope,
+    cityBasis: place.basis,
+    place,
     textLength: page.textLength,
     links: page.links,
   };

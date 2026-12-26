@@ -4,6 +4,7 @@
  */
 
 import { FinderPart } from './classify.js';
+import { cityInText } from './place.js';
 
 /** Normalize Persian/Arabic characters, digits, ZWNJ and whitespace. */
 export function normalizeText(value) {
@@ -156,6 +157,24 @@ function weave(general, local) {
   return out;
 }
 
+/**
+ * Sellers who trade from outside Iran («کانالهای شبکههای مجازی در داخل یا خارج
+ * ایران»). These queries feed the same three lists; what changes is only the
+ * place the discovered source is recorded in.
+ */
+export const ABROAD_QUERIES = [
+  'صادرات میلگرد به عراق',
+  'صادرات آهن آلات به افغانستان',
+  'قیمت آهن آلات در دبی',
+  'فروش آهن آلات استانبول',
+  'کانال تلگرام آهن آلات دبی',
+  'کانال تلگرام صادرات میلگرد',
+  'کانال تلگرام آهن اربیل',
+  'نمایندگی آهن آلات در عراق',
+  'تامین کننده میلگرد در اقلیم کردستان',
+  'قیمت میلگرد در هرات',
+];
+
 export const FINDER_BANKS = [
   // Part 0: Websites
   weave(
@@ -173,6 +192,7 @@ export const FINDER_BANKS = [
       ...CITIES.flatMap((c) => [`قیمت آهن ${c}`, `آهن فروشی ${c}`]),
       'فولاد فروشی کاشان', 'آهن فروشی نیشابور', 'آهن فروشی دزفول',
       'آهن فروشی بابل', 'آهن فروشی آمل', 'آهن فروشی سبزوار',
+      ...ABROAD_QUERIES.slice(0, 5),
     ]
   ),
   // Part 1: Social networks (Telegram, Instagram, WhatsApp)
@@ -190,6 +210,7 @@ export const FINDER_BANKS = [
     [
       ...CITIES.map((c) => `کانال تلگرام آهن ${c}`),
       'کانال تلگرام آهن کاشان', 'کانال تلگرام آهن نیشابور',
+      ...ABROAD_QUERIES.slice(5),
     ]
   ),
   // Part 2: Domestic networks (Eitaa, Bale, Rubika, Soroush, iGap, Gap)
@@ -210,6 +231,7 @@ export const FINDER_BANKS = [
       ...CITIES.map((c) => `کانال ایتا آهن ${c}`),
       'کانال روبیکا آهن مشهد', 'کانال روبیکا آهن تهران', 'کانال روبیکا آهن اصفهان',
       'کانال بله آهن مشهد', 'کانال بله آهن تهران', 'کانال بله آهن اصفهان',
+      'کانال ایتا صادرات آهن', 'کانال بله صادرات میلگرد',
     ]
   ),
 ];
@@ -272,22 +294,17 @@ export const SEED_HOMEPAGES = [
   'https://ahan.co/',
 ];
 
-const KNOWN_CITIES = [
-  'بوئین زهرا', 'شهرکرد', 'نیشابور', 'اصفهان', 'مشهد', 'تهران', 'تبریز',
-  'همدان', 'کاشان', 'اهواز', 'سیرجان', 'کرمان', 'شهرضا', 'ابرکوه', 'قزوین',
-  'تاکستان', 'بناب', 'میانه', 'رشت', 'ساری', 'یزد', 'ابهر', 'دزفول',
-  'شاهرود', 'سمنان', 'اردبیل', 'قم', 'اراک', 'شیراز', 'کرج', 'کرمانشاه',
-  'ارومیه', 'زاهدان', 'بندرعباس', 'زنجان', 'سنندج', 'خرم آباد', 'گرگان',
-  'بوشهر', 'بیرجند', 'ایلام', 'یاسوج', 'بجنورد',
-];
-
+/**
+ * City named by a text.
+ *
+ * Since place intelligence moved into `src/place.js` (a port of the IronPin
+ * application's own `knownCities` + landline + maps engine) this is only a thin
+ * alias, kept because the older call sites and tests spell it this way. The city
+ * vocabulary is now the app's, not a server-only list.
+ */
 export function knownCity(text) {
-  const s = normalizeText(text);
-  if (!s) return 'نامشخص';
-  for (const c of KNOWN_CITIES) {
-    if (s.includes(c)) return c;
-  }
-  return 'نامشخص';
+  const city = cityInText(text);
+  return city || 'نامشخص';
 }
 
 const PHONE_RE = /(?:\+98|0098|0)?(?:9\d{9}|[1-8]\d{9}|[1-8]\d{7})/g;

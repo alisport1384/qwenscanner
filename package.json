@@ -8,9 +8,10 @@
     "db:wipe": "wrangler d1 execute qwen_scanner --file=./wipe.sql --remote",
     "db:apply": "wrangler d1 execute qwen_scanner --file=./schema.sql --remote",
     "db:apply:local": "wrangler d1 execute qwen_scanner --file=./schema.sql --local",
-    "test": "node test/classify.test.js && node test/banks.test.js && node test/engines.test.js && node test/verifier.test.js && node test/finder.test.js"
+    "test": "node test/classify.test.js && node test/banks.test.js && node test/place.test.js && node test/engines.test.js && node test/verifier.test.js && node test/finder.test.js"
   },
   "devDependencies": {
     "wrangler": "^4.86.0"
-  }
+  },
+  "version": "2.1.0"
 }

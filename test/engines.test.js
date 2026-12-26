@@ -1,16 +1,87 @@
 import assert from 'node:assert/strict';
 import {
   DIRECTORY_PROVIDERS,
+  EDGE_SEARCH_PROVIDERS,
   SEARCH_PROVIDERS,
   answersQuestion,
   isChallengeOrBlocked,
+  querySearchProvider,
+  readEdgeSearchResults,
   readSearchResults,
   saysNoResults,
   unwrapResultLink,
 } from '../src/engines.js';
 
-assert.equal(SEARCH_PROVIDERS.length, 9);
+// 2 preferred EdgeSearch endpoints + the 9 registered fallback engines
+assert.equal(SEARCH_PROVIDERS.length, 11);
+assert.equal(EDGE_SEARCH_PROVIDERS.length, 2);
 assert.equal(DIRECTORY_PROVIDERS.length, 6);
+
+// Preferred order is explicit: ihack first, edgesearch second, then the old nine
+assert.deepEqual(
+  SEARCH_PROVIDERS.slice(0, 2).map((p) => p.id),
+  ['ihack', 'edgesearch']
+);
+assert.equal(SEARCH_PROVIDERS[0].preferred, 1);
+assert.equal(SEARCH_PROVIDERS[1].preferred, 2);
+assert.equal(SEARCH_PROVIDERS[0].buildUrl('a b'), 'https://search.ihack.uk/api/v1/search?q=a%20b');
+assert.equal(
+  SEARCH_PROVIDERS[1].buildUrl('a b'),
+  'https://edgesearch.alisportrst.workers.dev/api/v1/search?q=a%20b'
+);
+assert.ok(SEARCH_PROVIDERS.slice(2).every((p) => !p.preferred));
+
+// EdgeSearch JSON contract: results[].url + snippets[] (live shape of 2026-12-26)
+const edgeJson = JSON.stringify({
+  query: 'قیمت میلگرد مشهد',
+  results: [
+    {
+      title: 'قیمت میلگرد آجدار در انبار مشهد',
+      url: 'https://mashhadfoolad.com/rebar',
+      snippets: ['در جدول زیر قیمت میلگرد در مشهد را مشاهده می‌کنید', 'تماس 051-37281401'],
+      engines: ['google_cse'],
+    },
+    { title: 'کانال', url: 'https://t.me/s/AhanPrice', snippets: [], engines: ['duckduckgo'] },
+    { title: 'بدون آدرس', url: '', snippets: ['x'], engines: [] },
+  ],
+  partial: true,
+  engine_errors: [{ engine: 'brave', error: 'HTTP 429' }],
+});
+const edge = readEdgeSearchResults(edgeJson);
+assert.equal(edge.ok, true);
+assert.equal(edge.results.length, 2);
+assert.equal(edge.results[0].url, 'https://mashhadfoolad.com/rebar');
+assert.ok(edge.results[0].text.includes('051-37281401'));
+assert.equal(edge.partial, true);
+assert.equal(edge.errors.length, 1);
+// The same body read through the generic entry point
+assert.equal(readSearchResults(edgeJson, 'ihack').length, 2);
+assert.equal(readSearchResults(edgeJson, 'edgesearch').length, 2);
+// Anything that is not the contract is a provider failure, never "no results"
+assert.equal(readEdgeSearchResults('<html>502 Bad Gateway</html>').ok, false);
+assert.equal(readEdgeSearchResults('{"detail":"nope"}').ok, false);
+assert.equal(readEdgeSearchResults('').ok, false);
+
+// A provider answering 200 with valid JSON but outside the contract → bad_json
+const fakeFetch = (body, status = 200) => async () => ({
+  ok: status < 400,
+  status,
+  url: 'https://search.ihack.uk/api/v1/search?q=x',
+  async text() {
+    return body;
+  },
+});
+const badJson = await querySearchProvider(
+  SEARCH_PROVIDERS[0],
+  'قیمت آهن',
+  fakeFetch('<html>edge down</html>')
+);
+assert.equal(badJson.status, 'bad_json');
+const goodJson = await querySearchProvider(SEARCH_PROVIDERS[1], 'قیمت آهن', fakeFetch(edgeJson));
+assert.equal(goodJson.status, 'ok');
+assert.equal(goodJson.results.length, 2);
+const notFound = await querySearchProvider(SEARCH_PROVIDERS[0], 'قیمت آهن', fakeFetch('{}', 404));
+assert.equal(notFound.status, 'http_error');
 
 // Unwrap DDG, Yahoo, Bing redirect links
 assert.equal(

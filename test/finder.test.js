@@ -37,6 +37,21 @@ function createMockD1() {
           for (const k of args) tables.meta.delete(k);
           return { results: [] };
         }
+        if (s.startsWith('PRAGMA table_info(sources)')) {
+          // A live v2.1.0 database already has every column.
+          return {
+            results: [
+              'key', 'url', 'kind', 'part', 'host', 'handle', 'name', 'title', 'site_name',
+              'contact', 'city', 'province', 'country', 'place_scope', 'city_basis',
+              'city_evidence', 'serp_text', 'has_table', 'readable', 'state', 'verify_tries',
+              'depth', 'is_inner', 'hinted', 'origin', 'matched_product', 'discovered_from',
+              'provider', 'note', 'next_retry_at', 'discovered_at', 'verified_at', 'updated_at',
+            ].map((name) => ({ name })),
+          };
+        }
+        if (s.startsWith('ALTER TABLE sources')) {
+          return { results: [] };
+        }
         if (s.startsWith('PRAGMA page_count')) {
           return { results: [{ page_count: 20 }] };
         }
@@ -251,7 +266,6 @@ function createMockD1() {
               title: '',
               site_name: '',
               contact: '',
-              city: 'نامشخص',
               has_table: 0,
               readable: args[7],
               state: 'new',
@@ -264,6 +278,13 @@ function createMockD1() {
               discovered_from: args[13],
               provider: args[14],
               note: '',
+              city: args[16] || 'نامشخص',
+              province: args[17] || '',
+              country: args[18] || '',
+              place_scope: args[19] || 'unknown',
+              city_basis: args[20] || '',
+              city_evidence: args[21] || '',
+              serp_text: args[22] || '',
               next_retry_at: 0,
               discovered_at: args[15],
               verified_at: 0,
@@ -295,6 +316,76 @@ function createMockD1() {
               .slice(0, Number(args[1])),
           };
         }
+        if (
+          s.startsWith("UPDATE sources SET state = 'ok'") &&
+          s.includes('city = CASE WHEN city =')
+        ) {
+          // non-readable platform: key, now, city, province, country, scope, basis, evidence
+          const r = tables.sources.get(args[0]);
+          if (r) {
+            r.state = 'ok';
+            if ((!r.city || r.city === 'نامشخص') && args[2]) r.city = args[2];
+            r.province = args[3] || r.province || '';
+            r.country = args[4] || r.country || '';
+            r.place_scope = args[5] || r.place_scope || 'unknown';
+            r.city_basis = args[6] || r.city_basis || '';
+            r.city_evidence = args[7] || r.city_evidence || '';
+            r.verified_at = args[1];
+            r.updated_at = args[1];
+          }
+          return { results: [] };
+        }
+        if (s.startsWith('UPDATE sources SET city =')) {
+          // place backfill: key, city, province, country, scope, basis, evidence, now
+          const r = tables.sources.get(args[0]);
+          if (r) {
+            r.city = args[1];
+            r.province = args[2];
+            r.country = args[3];
+            r.place_scope = args[4];
+            r.city_basis = args[5];
+            r.city_evidence = args[6];
+            r.updated_at = args[7];
+          }
+          return { results: [] };
+        }
+        if (s.includes('AS city_known') && s.includes("state = 'ok'")) {
+          const ok = [...tables.sources.values()].filter((r) => r.state === 'ok');
+          return {
+            results: [{
+              total: ok.length,
+              city_known: ok.filter((r) => r.city && r.city !== 'نامشخص').length,
+              abroad: ok.filter((r) => r.place_scope === 'abroad').length,
+            }],
+          };
+        }
+        if (s.startsWith('SELECT city, province, place_scope, COUNT(*) AS c')) {
+          const m = new Map();
+          for (const r of tables.sources.values()) {
+            if (r.state !== 'ok') continue;
+            const k = `${r.city || 'نامشخص'}|${r.province || ''}|${r.place_scope || 'unknown'}`;
+            m.set(k, (m.get(k) || 0) + 1);
+          }
+          return {
+            results: [...m.entries()]
+              .map(([k, c]) => {
+                const [city, province, place_scope] = k.split('|');
+                return { city, province, place_scope, c };
+              })
+              .sort((a, b) => b.c - a.c),
+          };
+        }
+        if (s.startsWith("SELECT key, name, title, site_name, contact, serp_text")) {
+          return {
+            results: [...tables.sources.values()]
+              .filter(
+                (r) =>
+                  (!r.city || r.city === 'نامشخص') &&
+                  (r.contact || r.serp_text || r.title || r.name)
+              )
+              .slice(0, Number(args[0])),
+          };
+        }
         if (s.startsWith('UPDATE sources SET state =') && s.includes('verified_at =')) {
           const r = tables.sources.get(args[0]);
           if (r) {
@@ -308,6 +399,11 @@ function createMockD1() {
             r.note = args[7];
             r.verified_at = args[8];
             r.updated_at = args[8];
+            r.province = args[9] || '';
+            r.country = args[10] || '';
+            r.place_scope = args[11] || 'unknown';
+            r.city_basis = args[12] || '';
+            r.city_evidence = args[13] || '';
           }
           return { results: [] };
         }
@@ -317,9 +413,30 @@ function createMockD1() {
           return { results: [] };
         }
         if (s.startsWith('SELECT key, url, kind, part, readable')) {
-          return {
-            results: [...tables.sources.values()].filter((r) => r.state === 'ok'),
+          let rows = [...tables.sources.values()].filter((r) => r.state === 'ok');
+          const bindFor = (re) => {
+            const m = s.match(re);
+            return m ? args[Number(m[1]) - 1] : undefined;
           };
+          const cityLike = bindFor(/city LIKE \?(\d+)/);
+          if (cityLike !== undefined) {
+            const needle = String(cityLike).replace(/%/g, '');
+            rows = rows.filter((r) => String(r.city || '').includes(needle));
+          }
+          const provinceEq = bindFor(/province = \?(\d+)/);
+          if (provinceEq !== undefined) rows = rows.filter((r) => r.province === provinceEq);
+          const scopeEq = bindFor(/place_scope = \?(\d+)/);
+          if (scopeEq !== undefined) rows = rows.filter((r) => r.place_scope === scopeEq);
+          const partEq = bindFor(/part = \?(\d+)/);
+          if (partEq !== undefined) rows = rows.filter((r) => r.part === partEq);
+          const productIn = bindFor(/instr\(matched_product, \?(\d+)\)/);
+          if (productIn !== undefined) {
+            rows = rows.filter((r) => String(r.matched_product || '').includes(productIn));
+          }
+          if (s.includes("matched_product != ''")) {
+            rows = rows.filter((r) => Boolean(r.matched_product));
+          }
+          return { results: rows };
         }
         if (s.includes('FROM sources') && s.includes('SUM(LENGTH')) {
           return { results: [{ bytes: 1024 }] };
@@ -413,6 +530,42 @@ assert.ok(payload.sources.some((s) => s.url === 'https://steel-zagros.ir/prices'
 assert.ok(payload.sources.some((s) => s.url === 'https://t.me/zagros_iron' && s.kind === 'telegram'));
 assert.ok(payload.sources.some((s) => s.url === 'https://eitaa.com/zagros_eitaa' && s.kind === 'eitaa'));
 
+// 3b. Place intelligence: every discovered source records a city + the evidence
+const zagros = payload.sources.find((x) => x.url === 'https://steel-zagros.ir/prices');
+assert.ok(zagros, 'zagros site must be listed');
+assert.equal(zagros.city, 'تهران', 'landline 021… locates the page in تهران');
+assert.equal(zagros.province, 'تهران');
+assert.equal(zagros.place_scope, 'iran');
+assert.ok(zagros.city_basis.startsWith('پیش‌شماره تلفن ثابت'), zagros.city_basis);
+assert.ok(zagros.city_evidence.includes('021'), zagros.city_evidence);
+// a channel whose words name no place stays honestly unknown (mobile-only rule)
+const tg = payload.sources.find((x) => x.url === 'https://t.me/zagros_iron');
+assert.ok(tg);
+assert.equal(tg.city, 'نامشخص');
+assert.equal(tg.place_scope, 'unknown');
+assert.ok(payload.counts.city_known >= 1);
+assert.ok(payload.counts.city_unknown >= 1);
+
+// 3c. city filter + /api/places distribution + backfill endpoint
+const filtered = await (
+  await handleApi(new Request('https://example.com/api/sources?city=تهران'), env)
+).json();
+assert.ok(filtered.sources.every((x) => x.city.includes('تهران')));
+const placesJson = await (await handleApi(new Request('https://example.com/api/places'), env)).json();
+assert.equal(placesJson.ok, true);
+assert.ok(placesJson.cities.some((c) => c.city === 'تهران' && c.count >= 1));
+const backfill = await handleApi(
+  new Request('https://example.com/api/places/backfill', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ limit: 50 }),
+  }),
+  env
+);
+const backfillJson = await backfill.json();
+assert.equal(backfillJson.ok, true);
+assert.ok(backfillJson.scanned >= 1);
+
 // 4. /api/status is lightweight (no sources array), exposes limits/guards & default 6-month retention
 const resStatus = await handleApi(new Request('https://example.com/api/status'), env);
 const statusJson = await resStatus.json();
@@ -421,6 +574,11 @@ assert.equal(statusJson.sources, undefined);
 assert.equal(statusJson.config.retention_months, 6);
 assert.equal(statusJson.guards.overall, 'ok');
 assert.ok(Array.isArray(statusJson.guards.items) && statusJson.guards.items.length >= 5);
+assert.ok(statusJson.counts.ok_city_known >= 1);
+assert.equal(
+  statusJson.counts.ok_city_known + statusJson.counts.ok_city_unknown,
+  statusJson.counts.ok_total
+);
 
 // 5. /api/config updates refresh_hours & retention_months
 const resCfg = await handleApi(

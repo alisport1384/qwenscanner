@@ -30,6 +30,12 @@ CREATE TABLE IF NOT EXISTS sources (
   site_name TEXT NOT NULL DEFAULT '',
   contact TEXT NOT NULL DEFAULT '',
   city TEXT NOT NULL DEFAULT 'نامشخص',
+  province TEXT NOT NULL DEFAULT '',
+  country TEXT NOT NULL DEFAULT '',
+  place_scope TEXT NOT NULL DEFAULT 'unknown',
+  city_basis TEXT NOT NULL DEFAULT '',
+  city_evidence TEXT NOT NULL DEFAULT '',
+  serp_text TEXT NOT NULL DEFAULT '',
   has_table INTEGER NOT NULL DEFAULT 0,
   readable INTEGER NOT NULL DEFAULT 0,
   state TEXT NOT NULL DEFAULT 'new',
@@ -62,6 +68,12 @@ CREATE INDEX IF NOT EXISTS idx_sources_product
 
 CREATE INDEX IF NOT EXISTS idx_sources_updated
   ON sources(updated_at);
+
+CREATE INDEX IF NOT EXISTS idx_sources_city
+  ON sources(city, part, state);
+
+CREATE INDEX IF NOT EXISTS idx_sources_scope
+  ON sources(place_scope, state);
 
 CREATE TABLE IF NOT EXISTS search_tasks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -31,6 +31,7 @@ import {
   timedFetch,
 } from './engines.js';
 import { checkFreeTierGuards, refreshUsage } from './usage.js';
+import { evidenceLine, resolvePlace, resolvePlaceForSource } from './place.js';
 import { judgePublicPage, parsePublicPage } from './verifier.js';
 
 export const MAX_PER_PART = 500;
@@ -39,6 +40,97 @@ export const MAX_DEPTH = 2;
 const DEFAULT_REFRESH_HOURS = 24;
 export const DEFAULT_RETENTION_MONTHS = 6;
 const DAY_MS = 24 * 3600_000;
+
+/**
+ * Columns added by the place-intelligence version. An existing D1 database from
+ * v2.0.0 does not have them, and this Worker cannot be migrated by hand from
+ * here (`wrangler d1 execute` needs the account token), so the first tick of a
+ * fresh isolate adds whatever is missing exactly once. `migrations/002_place.sql`
+ * contains the same statements for an operator who prefers to run them.
+ */
+const PLACE_COLUMNS = {
+  province: "TEXT NOT NULL DEFAULT ''",
+  country: "TEXT NOT NULL DEFAULT ''",
+  place_scope: "TEXT NOT NULL DEFAULT 'unknown'",
+  city_basis: "TEXT NOT NULL DEFAULT ''",
+  city_evidence: "TEXT NOT NULL DEFAULT ''",
+  serp_text: "TEXT NOT NULL DEFAULT ''",
+};
+
+let schemaChecked = false;
+
+export async function ensureSchema(env, { force = false } = {}) {
+  if (schemaChecked && !force) return { ok: true, added: [] };
+  const added = [];
+  try {
+    const info = await env.DB.prepare('PRAGMA table_info(sources)').all();
+    const have = new Set((info.results || []).map((r) => r.name));
+    if (!have.size) return { ok: false, added, reason: 'no_table_info' };
+    for (const [col, def] of Object.entries(PLACE_COLUMNS)) {
+      if (have.has(col)) continue;
+      await env.DB.prepare(`ALTER TABLE sources ADD COLUMN ${col} ${def}`).run();
+      added.push(col);
+    }
+    schemaChecked = true;
+    return { ok: true, added };
+  } catch (err) {
+    return { ok: false, added, reason: err?.message || 'schema_check_failed' };
+  }
+}
+
+/**
+ * Re-derives the city of rows that already exist but were stored before place
+ * intelligence (v2.0.0 wrote «نامشخص» for 55% of a live database). No network:
+ * only the contact lines, the title and the search snippet already on the row.
+ */
+export async function backfillPlaces(env, { now = Date.now(), limit = 400 } = {}) {
+  await ensureSchema(env);
+  const rows = (
+    await env.DB.prepare(
+      `SELECT key, name, title, site_name, contact, serp_text
+       FROM sources
+       WHERE city = 'نامشخص' AND (contact != '' OR serp_text != '' OR title != '' OR name != '')
+       ORDER BY updated_at DESC
+       LIMIT ?1`
+    )
+      .bind(Math.min(2000, Math.max(1, Number(limit) || 400)))
+      .all()
+  ).results || [];
+
+  const stmt = env.DB.prepare(
+    `UPDATE sources SET city = ?2, province = ?3, country = ?4, place_scope = ?5,
+       city_basis = ?6, city_evidence = ?7, updated_at = ?8
+     WHERE key = ?1 AND city = 'نامشخص'`
+  );
+
+  let updated = 0;
+  const stmts = [];
+  for (const row of rows) {
+    const place = resolvePlaceForSource({
+      name: `${row.site_name} ${row.title} ${row.name}`.trim(),
+      contact: row.contact,
+      snippet: row.serp_text,
+    });
+    if (place.city === 'نامشخص' && place.scope !== 'abroad') continue;
+    updated++;
+    stmts.push(
+      stmt.bind(
+        row.key,
+        place.city,
+        place.province,
+        place.country,
+        place.scope,
+        place.basis,
+        evidenceLine(place),
+        now
+      )
+    );
+  }
+  for (let i = 0; i < stmts.length; i += 35) {
+    await env.DB.batch(stmts.slice(i, i + 35));
+  }
+  return { ok: true, scanned: rows.length, updated };
+}
 
 async function getMetaJson(env, key, fallback) {
   try {
@@ -220,16 +312,34 @@ export async function getEngineStats(env) {
   return base;
 }
 
+/**
+ * Chooses the next provider for one query.
+ *
+ * Explicit order: the two preferred EdgeSearch endpoints (`ihack`, then
+ * `edgesearch`) answer first, round-robin between them; only when neither is
+ * usable (cooldown after a failure, or a query that needs `site:` and the
+ * provider cannot honour it) does the rotation fall back to the nine registered
+ * engines. A provider in cooldown is never chosen, which is what makes the
+ * fallback real rather than nominal.
+ */
 function pickProvider(providers, stats, cursor, now, query) {
   const needsSite = usesSiteOperator(query);
-  for (let i = 0; i < providers.length; i++) {
-    const idx = (cursor + i) % providers.length;
-    const p = providers[idx];
-    if (needsSite && p.siteOperator === false) continue;
-    const st = stats[p.id];
-    if ((st?.cooldown_until || 0) <= now) {
-      return { provider: p, nextCursor: (idx + 1) % providers.length };
-    }
+  const usable = (p) =>
+    (!needsSite || p.siteOperator !== false) && (stats[p.id]?.cooldown_until || 0) <= now;
+
+  const preferred = providers.filter((p) => p.preferred && usable(p));
+  if (preferred.length) {
+    const idx = (cursor || 0) % preferred.length;
+    return { provider: preferred[idx], nextCursor: (idx + 1) % 1000, tier: 'preferred' };
+  }
+
+  const legacy = providers.filter((p) => !p.preferred);
+  if (!legacy.length) return null;
+  for (let i = 0; i < legacy.length; i++) {
+    const idx = (cursor + i) % legacy.length;
+    const p = legacy[idx];
+    if (!usable(p)) continue;
+    return { provider: p, nextCursor: (idx + 1) % legacy.length, tier: 'fallback' };
   }
   return null;
 }
@@ -417,7 +527,22 @@ async function loadCapacitySnapshot(env) {
   return { perPart, perHost, known };
 }
 
-function tryAcceptCandidate(link, cap, { depth = 0, isInner = 0, hinted = true, origin = 'search', product = '', from = '', provider = '', name = '' }, now) {
+function tryAcceptCandidate(
+  link,
+  cap,
+  {
+    depth = 0,
+    isInner = 0,
+    hinted = true,
+    origin = 'search',
+    product = '',
+    from = '',
+    provider = '',
+    name = '',
+    serpText = '',
+  },
+  now
+) {
   if (!link) return null;
   if (cap.known.has(link.key)) return { duplicate: true, key: link.key, product };
   if (cap.perPart[link.part] >= MAX_PER_PART) return null;
@@ -435,6 +560,7 @@ function tryAcceptCandidate(link, cap, { depth = 0, isInner = 0, hinted = true, 
     host: link.host || '',
     handle: link.handle || '',
     name: name || '',
+    serp_text: serpText || '',
     depth,
     is_inner: isInner ? 1 : 0,
     hinted: hinted ? 1 : 0,
@@ -454,11 +580,13 @@ async function persistCandidates(env, candidates) {
   const insertStmt = env.DB.prepare(
     `INSERT INTO sources (
        key, url, kind, part, host, handle, name, title, site_name, contact, city,
+       province, country, place_scope, city_basis, city_evidence, serp_text,
        has_table, readable, state, verify_tries, depth, is_inner, hinted,
        origin, matched_product, discovered_from, provider, note,
        next_retry_at, discovered_at, verified_at, updated_at
      ) VALUES (
-       ?1, ?2, ?3, ?4, ?5, ?6, ?7, '', '', '', 'نامشخص',
+       ?1, ?2, ?3, ?4, ?5, ?6, ?7, '', '', '', ?17,
+       ?18, ?19, ?20, ?21, ?22, ?23,
        0, ?8, 'new', 0, ?9, ?10, ?11,
        ?12, ?13, ?14, ?15, '',
        0, ?16, 0, ?16
@@ -469,10 +597,16 @@ async function persistCandidates(env, candidates) {
   for (let i = 0; i < fresh.length; i += 35) {
     const batch = fresh.slice(i, i + 35).map((c) => {
       const readable = c.kind === 'site' || ['telegram', 'bale', 'eitaa', 'rubika'].includes(c.kind) ? 1 : 0;
+      // Every candidate arrives with the snippet that produced it; that text is
+      // the only place evidence a channel without a public preview ever has, so
+      // its city is resolved now and written on the row immediately.
+      const place = resolvePlaceForSource({ name: c.name, snippet: c.serp_text });
       return insertStmt.bind(
         c.key, c.url, c.kind, c.part, c.host, c.handle, c.name,
         readable, c.depth, c.is_inner, c.hinted,
-        c.origin, c.matched_product, c.discovered_from, c.provider, c.now
+        c.origin, c.matched_product, c.discovered_from, c.provider, c.now,
+        place.city, place.province, place.country, place.scope,
+        place.basis, evidenceLine(place), (c.serp_text || '').slice(0, 400)
       );
     });
     await env.DB.batch(batch);
@@ -520,6 +654,7 @@ export async function runTick(
   const maxSubrequests = Math.min(40, Math.max(6, Number(env?.MAX_SUBREQUESTS_PER_TICK) || 28));
   const timeoutMs = Number(env?.FETCH_TIMEOUT_MS) || 9000;
 
+  await ensureSchema(env);
   const cfg = await getConfig(env);
   let state = await getState(env);
 
@@ -696,6 +831,7 @@ export async function runTick(
                   from: `${provider.title}: ${task.query}`,
                   provider: provider.id,
                   name: a.text,
+                  serpText: `${a.text} ${String(page.text || '').slice(0, 300)}`,
                 },
                 now
               );
@@ -761,11 +897,21 @@ export async function runTick(
       )
         .bind(task.id)
         .run();
-    } else if (outcome.status === 'network' || outcome.status === 'http_error') {
+    } else if (
+      outcome.status === 'network' ||
+      outcome.status === 'http_error' ||
+      outcome.status === 'bad_json'
+    ) {
+      // A preferred EdgeSearch endpoint that answers with HTML or broken JSON has
+      // failed as a provider; the cooldown is what hands the next query to the
+      // second endpoint and then to the nine fallback engines.
       st.fail_count++;
       st.status = 'cooldown';
-      st.cooldown_until = now + 8 * 60_000;
-      st.note = `${outcome.reason} — استراحت ۸ دقیقه`;
+      st.cooldown_until = now + (outcome.status === 'bad_json' ? 15 : 8) * 60_000;
+      st.note =
+        outcome.status === 'bad_json'
+          ? 'پاسخ JSON معتبر نبود — استراحت ۱۵ دقیقه'
+          : `${outcome.reason} — استراحت ۸ دقیقه`;
       await env.DB.prepare(
         `UPDATE search_tasks SET tries = tries + 1, status = CASE WHEN tries + 1 >= 3 THEN 'done' ELSE 'pending' END WHERE id = ?1`
       )
@@ -833,6 +979,7 @@ export async function runTick(
               product: task.product_name,
               from: `${provider.title}: ${task.query}`,
               provider: provider.id,
+              serpText: r.text,
             },
             now
           );
@@ -870,12 +1017,33 @@ export async function runTick(
     // Non-readable platforms (Instagram, WhatsApp, Soroush, iGap, Gap) cannot be fetched publicly without login;
     // when hinted by a verified source or search snippet, list them immediately in Social/Domestic lists!
     if (!entry.readable) {
+      // Instagram / WhatsApp / Soroush / iGap / Gap have no public preview, so the
+      // only place evidence is what the seller wrote in the post that named it.
+      const place = resolvePlaceForSource({
+        name: `${entry.name} ${entry.title}`.trim(),
+        snippet: entry.serp_text,
+      });
       await env.DB.prepare(
         `UPDATE sources SET state = 'ok', verified_at = ?2, updated_at = ?2,
+         city = CASE WHEN city = 'نامشخص' AND ?3 != '' THEN ?3 ELSE city END,
+         province = CASE WHEN province = '' THEN ?4 ELSE province END,
+         country = CASE WHEN country = '' THEN ?5 ELSE country END,
+         place_scope = CASE WHEN place_scope = 'unknown' THEN ?6 ELSE place_scope END,
+         city_basis = CASE WHEN city_basis = '' THEN ?7 ELSE city_basis END,
+         city_evidence = CASE WHEN city_evidence = '' THEN ?8 ELSE city_evidence END,
          note = 'شبکه بدون پیش‌نمایش عمومی (ثبت‌شده از سرنخ معتبر)'
          WHERE key = ?1`
       )
-        .bind(entry.key, now)
+        .bind(
+          entry.key,
+          now,
+          place.city === 'نامشخص' ? '' : place.city,
+          place.province,
+          place.country,
+          place.scope,
+          place.basis,
+          evidenceLine(place)
+        )
         .run();
       confirmedOk++;
       verificationsRun++;
@@ -992,6 +1160,18 @@ export async function runTick(
     }
 
     const displayName = judged.site || judged.title || entry.name || entry.host || entry.handle;
+    // The page is the seller's own words; when it names no place, the snippet
+    // that found the source is the next best evidence, and the place already
+    // stored on the row (resolved at discovery) is the last one.
+    let place = judged.place;
+    if (!place || place.city === 'نامشخص') {
+      const fromSnippet = resolvePlaceForSource({
+        name: `${entry.name} ${entry.title}`.trim(),
+        snippet: entry.serp_text,
+      });
+      if (fromSnippet.city !== 'نامشخص') place = fromSnippet;
+      else if (place) place = { ...place, city: entry.city || 'نامشخص', basis: place.basis };
+    }
     await env.DB.prepare(
       `UPDATE sources SET
          state = 'ok',
@@ -1000,6 +1180,11 @@ export async function runTick(
          site_name = ?4,
          contact = ?5,
          city = ?6,
+         province = ?10,
+         country = ?11,
+         place_scope = ?12,
+         city_basis = ?13,
+         city_evidence = ?14,
          has_table = ?7,
          note = ?8,
          verified_at = ?9,
@@ -1012,10 +1197,15 @@ export async function runTick(
         judged.title,
         judged.site,
         judged.contact,
-        judged.city,
+        place?.city || 'نامشخص',
         judged.table ? 1 : 0,
         judged.table ? 'تاییدشده (دارای جدول قیمت)' : 'تاییدشده (دارای شواهد فروش)',
-        now
+        now,
+        place?.province || '',
+        place?.country || '',
+        place?.scope || 'unknown',
+        place?.basis || '',
+        evidenceLine(place)
       )
       .run();
 
