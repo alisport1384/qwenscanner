@@ -17,6 +17,7 @@ import {
 } from './finder.js';
 import { evaluateGuards, getUsage, refreshUsage } from './usage.js';
 import { platformGroups, platformOf, platformScopeOf } from './platforms.js';
+import { backupAuthorized, exportBackup, importBackup } from './backup.js';
 import { DIRECTORY_PROVIDERS, EDGE_SEARCH_PROVIDERS, SEARCH_PROVIDERS } from './engines.js';
 
 const CORS = {
@@ -99,7 +100,7 @@ export async function handleApi(request, env, ctx) {
     return json({
       ok: true,
       mode: 'searcher2-only',
-      version: '2.1.1',
+      version: '2.2.0',
       engines: {
         first: 'ihack',
         second: 'edgesearch',
@@ -423,6 +424,24 @@ export async function handleApi(request, env, ctx) {
       )
       .run();
     return json({ ok: true, epoch: nextEpoch });
+  }
+
+  if (path === '/api/backup/export' && request.method === 'GET') {
+    const auth = backupAuthorized(request, env);
+    if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status);
+    return exportBackup(env);
+  }
+
+  // Merge-only restore. dry_run=1 validates + reports without touching a single row.
+  if (path === '/api/backup/import' && request.method === 'POST') {
+    const auth = backupAuthorized(request, env);
+    if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status);
+    try {
+      const result = await importBackup(request, env);
+      return json(result);
+    } catch (err) {
+      return json({ ok: false, error: err?.message || 'فایل بکاپ معتبر نیست' }, 400);
+    }
   }
 
   return json({ ok: false, error: 'Not Found' }, 404);

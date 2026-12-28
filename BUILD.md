@@ -42,7 +42,7 @@ npx wrangler secret put CF_D1_ID
 | `wipe.sql` | حذف کامل جداول قدیمی و جدید برای شروع تمیز |
 | `schema.sql` | ایجاد ۴ جدول بهینه و ایندکس‌گذاری‌شده (`meta`, `custom_products`, `sources`, `search_tasks`) |
 | `src/index.js` | نقطهٔ ورود Worker (`fetch` برای API/پنل و `scheduled` برای اجرای کرون) |
-| `src/api.js` | روتر REST API (`/api/sources`, `/api/status`, `/api/scan/trigger`, `/api/config`, `/api/products`, `/api/usage/refresh`, `/api/reset`) |
+| `src/api.js` | روتر REST API (`/api/sources`, `/api/status`, `/api/scan/trigger`, `/api/config`, `/api/products`, `/api/usage/refresh`, `/api/reset`, `/api/backup/export`, `/api/backup/import`) |
 | `src/classify.js` | طبقه‌بندی لینک‌ها (`classifyLink`، `webAddressOf` برای `tg://`/`et://`، تفکیک ۳ لیست، پیش‌نمایش `/s/`) |
 | `src/banks.js` | واژگان محصولات فولادی، تشخیص اقلام غیرفلزی (`isNonMetal`)، `tradeEvidence` / `sellsGoods`، بانک پرس‌وجوهای `FinderPlan`، پرس‌وجوهای محصولات سفارشی، شهر و خطوط تماس |
 | `src/engines.js` | اتصال به **دو موتور اولویت‌دار** (`ihack` روی `search.ihack.uk`، `edgesearch` روی `edgesearch.alisportrst.workers.dev`، هر دو با `/api/v1/search?q=` و پاسخ JSON)، **۶ موتور پشتیبان** (`ddg`, `ddg-lite`, `bing`, `naver`, `bing-html`, `gerdoo`) و **۴ دایرکتوری کانال ایرانی**؛ پنج موتوری که در ~۶۰۰۰ جستجوی زنده هیچ نتیجه‌ای نداده بودند (`yahoo`, `yahoo-ca`, `zarebin`, `dir:canaljoo.ir`, `dir:canalha.ir`) حذف شدند |
@@ -54,7 +54,8 @@ npx wrangler secret put CF_D1_ID
 | `src/usage.js` | پایش مصرف و سقف‌های پلن رایگان Cloudflare Workers و D1 |
 | `public/index.html` | پنل اصلی سبک (وضعیت چرخه، نگهبان لیمیت‌های کلادفلر، پاک‌سازی ۶ماهه/دستی و مدیریت محصولات) |
 | `public/sources.html` | صفحه اختصاصی و صفحه‌بندی‌شدهٔ فهرست منابع (`/sources`) برای سبک ماندن بارگذاری پنل اصلی |
-| `test/*.test.js` | ۶ سوئیت آزمون مستقل (`classify`, `banks`, `place`, `engines`, `verifier`, `finder`) |
+| `src/backup.js` | اکسپورت/ایمپورت کل دیتابیس (بخش ۶ را ببینید) |
+| `test/*.test.js` | ۷ سوئیت آزمون مستقل (`classify`, `banks`, `place`, `engines`, `verifier`, `finder`, `backup`) |
 
 ---
 
@@ -172,3 +173,36 @@ FETCH_TIMEOUT_MS = "9000"
 | `DELETE` | `/api/products?id=<id>` | حذف محصول سفارشی و پرس‌وجوهای در انتظار آن |
 | `POST` | `/api/usage/refresh` | بروزرسانی مستقیم آمار مصرف از API کلودفلر |
 | `POST` | `/api/reset` | پاک‌سازی داده‌های کشف‌شده و بازنشانی شمارنده‌ها |
+---
+
+## ۶. اکسپورت و ایمپورت دیتابیس روی کلودفلر (از نسخهٔ ۲.۲.۰)
+
+بکاپ کامل D1 به همان سبک فایل بکاپ محلی اپ (`*.ironpin.jsonl.gz`) — تنها با یک فراخوانی HTTP، و بدون هیچ تغییری در کد اپ:
+
+```bash
+# خروجی (خواندن فقط): دانلود بکاپ فشرده
+curl -H "Authorization: Bearer $BACKUP_ADMIN_TOKEN" \
+     -o IronPin-d1-backup.ironpin.jsonl.gz \
+     https://qwen-scanner.qwen-rag.workers.dev/api/backup/export
+
+# اعتبارسنجی بکاپ بدون هرگونه نوشتن (dry run)
+curl -X POST -H "Authorization: Bearer $BACKUP_ADMIN_TOKEN" \
+     --data-binary @IronPin-d1-backup.ironpin.jsonl.gz \
+     -H 'Content-Type: application/gzip' \
+     'https://qwen-scanner.qwen-rag.workers.dev/api/backup/import?dry_run=1&include_meta=1'
+
+# بازیابی واقعی (ادغام؛ هرگز حذفی انجام نمی‌شود) — اول dry_run را اجرا کنید
+curl -X POST -H "Authorization: Bearer $BACKUP_ADMIN_TOKEN" \
+     --data-binary @IronPin-d1-backup.ironpin.jsonl.gz \
+     -H 'Content-Type: application/gzip' \
+     'https://qwen-scanner.qwen-rag.workers.dev/api/backup/import?include_meta=1'
+```
+
+نکات ایمنی:
+
+- هر دو endpoint نیازمند Secret `BACKUP_ADMIN_TOKEN` هستند؛ اگر تنظیم نشده باشد endpointها `503` برمی‌گردانند و توکن اشتباه `401` می‌دهد. بقیهٔ endpointها هنوز عمومی هستند (مثل قبل).
+- فرمت: NDJSON — خط اول `header` با `format: ironpin-d1-backup-v1`، سپس یک سطر به ازای هر ردیف، خط آخر `end` با شمارش‌های هر جدول و `checksum` (FNV-1a/32 روی همهٔ بایت‌های قبل از خط پایان). فایل ناقص یا دستکاری‌شده **به‌صورت کل رد می‌شود** و هیچ ردیفی نوشته نمی‌شود.
+- **بازیابی فقط ادغامی است**: `sources` با `key` و فقط اگر `updated_at` فایل جدیدتر باشد؛ `search_tasks` و `custom_products` با کلید طبیعی و `DO NOTHING` (ردیف‌های موجود حفظ می‌شوند)؛ جدول `meta` فقط با `include_meta=1` و باز هم اگر تازه‌تر باشد. هیچ‌وقت چیزی حذف نمی‌شود. برای بازسازی کامل پس از خرابی، ابتدا `dry_run=1` را اجرا کنید.
+- دیتابیس زنده رقابتی است (کرون هر ۵ دقیقه) — گرفتن بکاپ در حین اجرا امن است (هر جدول با یک `SELECT` یکپارچه خوانده می‌شود).
+- حجم همین نسخه (دسامبر ۲۰۲۶): حدود ۲۵۰KB gzip؛ سقف ایمپورت ۳۰ مگابایت.
+- تنظیم Secret (یک بار): `npx wrangler secret put BACKUP_ADMIN_TOKEN` سپس deploy. **توکن را در ریپو ذخیره نکنید.**

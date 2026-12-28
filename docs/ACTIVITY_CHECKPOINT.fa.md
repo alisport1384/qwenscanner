@@ -283,5 +283,42 @@ Deploy با توکن Cloudflare در دست نبود، بنابراین سنجش
 | GitHub API `branches/main` | `d3ba07f` — «docs: the backfill error was the panel, and which engines were dropped» |
 | `npm test` | ۷/۷ سبز |
 | `git status` در IronPin1 | پاک، `acad8b5` |
-| کارگر زنده | `/api/health` = `2.1.1`, `fallback: 6`, `directories: 4`؛ پنل با `loadStatus()` سرو می‌شود |
+| کارگر زنده | `/api/health` = `2.2.0`, `fallback: 6`, `directories: 4`؛ پنل با `loadStatus()` سرو می‌شود |
 | تفاوت نسخهٔ گزارش‌ها | `/home/user/ACTIVITY_CHECKPOINT.fa.md` = `docs/ACTIVITY_CHECKPOINT.fa.md` (بدون تفاوت) |
+
+## ۲۰۲۶-۱۲-۲۸ — اکسپورت/ایمپورت دیتابیس روی کلودفلر (v2.2.0) — فرمان کاربر: «اگه هست روی سرور اعمال کن»
+
+**خواستهٔ کاربر:** آیا اکسپورت/ایمپورت داده‌های روی کلودفلر ممکن است؟ اگر بله، روی سرور اعمال شود. (پیش‌تر: «دقت کن چیو انجام میدی مشکلی واسه سرور پیش نیاد» + توکن کلودفلر در `uploads/api(ali.ra).txt`.)
+
+**یادداشت امنیتی اولیه:** توکن حساب (`cfat_…`) برای `wrangler secret put`/`deploy` ناکافی بود؛ `/memberships` با هر دو توکن بدون مجوز Memberships می‌خورد. با `CLOUDFLARE_ACCOUNT_ID` صریح و توکن کاربر (`cfut_…`) اجرا شد.
+
+### تغییرات (commit محلی؛ پوش نشده — طبق قاعدهٔ «push فقط با دستور صریح»)
+
+- `src/backup.js` (جدید): 
+  - `GET /api/backup/export` → `application/gzip` NDJSON (`ironpin-d1-backup-v1`): خط اول هدر، یک سطر به ازای هر ردیف (`sources`, `search_tasks`, `custom_products`, `meta`)، خط پایان با شمارش و `checksum` (FNV-1a/32 — همان الگوریتم بکاپ اپ).
+  - `POST /api/backup/import` → **فقط ادغامی**: `sources` با `key` و `updated_at` تازه‌تر؛ `search_tasks` با `(kind,query)` و `DO NOTHING`؛ `custom_products` با `normalized` و `DO NOTHING` (ردیف idهای قدیم هرگز بازنویسی نمی‌شوند)؛ `meta` فقط با `include_meta=1` و تازه‌تر-برنده. حذف هرگز. `?dry_run=1` بدون هیچ نوشتنی تأیید/گزارش می‌دهد.
+  - هر دو endpoint با توکن مشترک `BACKUP_ADMIN_TOKEN` محافظت می‌شوند؛ اگر تنظیم نشده باشد `503`، توکن غلط `401`. (بقیهٔ endpointها مثل قبل عمومی‌اند.)
+  - سقف ایمپورت ۳۰ مگابایت؛ تشخیص gzip با بایت‌های جادویی `1f 8b`؛ ردِ کامل فایل ناقص/دستکاری‌شده.
+- `src/api.js`: دو route جدید قبل از 404؛ نسخه `2.1.1 → 2.2.0`.
+- `package.json`: نسخه `2.2.0`؛ سوئیت `backup.test.js` به `npm test` اضافه شد.
+- `test/backup.test.js` (جدید): round-trip ساخت/پارس، ردِ فایل ناقص و دستکاری‌شده و هدر نامعتبر و شمارش غلط، SQL upsert ادغامی (meta پیش‌فرض skip؛ بدون نوشتن id قدیمی).
+- `BUILD.md`: بخش جدید «۶. اکسپورت و ایمپورت دیتابیس روی کلودفلر» + جدول فایل‌ها (نسخه و شمار سوئیت‌ها).
+
+### تأیید محلی (`wrangler dev --local` روی کپی محلی D1 — سرور زنده دست‌نخورده در آن مرحله)
+
+- `npm test` → ۷/۷ سبز. اپ محلی: health=`2.2.0`؛ export بدون توکن=401؛ export با توکن=gzip معتبر (۲ ردیف sources و ۱ محصول و meta)؛ `DELETE` همهٔ جدول‌ها **روی کپی محلی**؛ `dry_run` → `would_apply=4` بدون نوشتن؛ import واقعی → بازیابی ۲ sources + ۱ product + `scanner_state={"round":7}`؛ شمارش بعد از restore دقیقاً برابر قبل از حذف.
+
+### استقرار زنده (۲۰۲۶-۱۲-۲۸ ۰۶:۴۳ UTC)
+
+- `wrangler secret put BACKUP_ADMIN_TOKEN` (با `cfut_…` + account id صریح) → «✨ Success! Uploaded secret BACKUP_ADMIN_TOKEN».
+- `wrangler deploy` → آپلود ۲۶۸.۴۴ KiB، **Current Version ID: 5824c1c4-195e-477c-b416-794ea5b391ec**؛ کرون `*/5 * * * *` حفظ شد؛ bindingهای D1/vars همگی مثل قبل.
+- پس از deploy: `/api/health` → `2.2.0`؛ export بدون توکن → **401**؛ export با توکن → **200**، ۲۴۶٬۰۸۳ بایت gzip؛ شمارش زنده: `sources=1843` (۱۸۴۲ قبلی + ۱ ردیف تازهٔ کرون)، `search_tasks=324`، `custom_products=5`، `meta=5`؛ `checksum=e0e2a181`.
+- **`dry_run` روی بکاپ زنده (بدون هیچ نوشتنی): `checksum_verified:true`, `would_apply=2177`, `report` برابر شمارش‌ها.** هیچ بازیابی واقعی روی دیتابیس زنده اجرا نشد.
+- بکاپ زنده به‌عنوان فایل در `/home/user/uploads/IronPin-d1-canlı-yedek-2026-12-28.ironpin.jsonl.gz` ذخیره شد (۶۰۰) — این اولین اکسپورت کامل از داده‌های کلودفلر است.
+- فایل توکن در `/home/user/uploads/backup-admin-token.txt` (۶۰۰) — برای استفاده بعدی؛ در ریپو قرار ندارد.
+- `iot_db` و سه Worker دیگر (`ironpin-qwen-scanner`، `live-search-c9bca072db`، `edgesearch-test-23568913`) هرگز لمس نشدند. `/api/reset`, `/api/sources/purge`، deploy خراب و هرگونه DDL روی زنده اجرا نشد.
+
+### باقی‌مانده
+
+- پوش کامیت qwenscanner — منتظر دستور صریح کاربر (طبق قاعدهٔ فعلی).
+- تست با فایل‌های قدیمی‌تر از اکنون (مثلاً بکاپ ماه قبل) روی محیط staging پیشنهاد می‌شود؛ روی زنده فقط `dry_run` ایمن است.
